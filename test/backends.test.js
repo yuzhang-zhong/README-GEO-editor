@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, chmodSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildPrompt } from '../src/prompt.js';
+import { parseSuggestion } from '../src/parse.js';
+import { listBackends, suggest } from '../src/backends/index.js';
+
+// Fake CLIs that record how they were called and answer like the real ones.
+function fakeBin() {
+  const dir = mkdtempSync(join(tmpdir(), 'rge-bin-'));
+  const log = join(dir, 'calls.log');
+  const node = process.execPath;
+  const script = (body) => `#!${node}\nconst fs=require('fs');let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{${body}});\n`;
+  const write = (name, body) => { const p = join(dir, name); writeFileSync(p, script(body)); chmodSync(p, 0o755); };
+  write('claude', `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({bin:'claude',argv:process.argv.slice(2),input})+'\\n'); process.stdout.write('<suggestion>From Claude.</suggestion>\\n<why>Shorter.</why>');`);
+  write('codex', `const a=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({bin:'codex',argv:a,input})+'\\n'); fs.writeFileSync(a[a.indexOf('-o')+1], '<suggestion>From Codex.</suggestion>'); process.stdout.write('progress noise');`);
+  write('copilot', `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({bin:'copilot',argv:process.argv.slice(2),input})+'\\n'); process.stdout.write('\\x60\\x60\\x60\\nFrom Copilot.\\n\\x60\\x60\\x60\\n');`);
+  write('broken', `process.stderr.write('not signed in'); process.exit(3);`);
+  return { env: { ...process.env, PATH: dir }, log, dir };
+}
+
+const request = { selection: 'A robust, seamless queue.', note: 'less salesy', paragraph: 'A robust, seamless queue. More.', heading: 'tidyq', title: 'tidyq' };
+
+test('prompt carries the selection, note and context', () => {
+  const p = buildPrompt(request);
+  for (const part of ['A robust, seamless queue.', 'less salesy', 'Section: tidyq', '<suggestion>']) assert.ok(p.includes(part), part);
+  assert.throws(() => buildPrompt({ selection: ' ' }));
+});
+
+test('parser handles tags, fences and empty output', () => {
+  assert.deepEqual(parseSuggestion('x <suggestion>\nHi.\n</suggestion> <why> ok </why>'), { suggestion: 'Hi.', why: 'ok' });
+  assert.equal(parseSuggestion('```md\nPlain.\n```').suggestion, 'Plain.');
+  assert.throws(() => parseSuggestion('   '));
+});
+
+test('each backend runs its CLI with safe flags and the prompt', async () => {
+  const { env, log } = fakeBin();
+  assert.deepEqual(listBackends(env).filter((b) => b.available).map((b) => b.id), ['claude-code', 'codex', 'copilot']);
+
+  assert.deepEqual(await suggest(request, { backend: 'claude-code', env }), { suggestion: 'From Claude.', why: 'Shorter.', backend: 'claude-code' });
+  assert.equal((await suggest(request, { backend: 'codex', env })).suggestion, 'From Codex.');
+  assert.equal((await suggest(request, { backend: 'copilot', env })).suggestion, 'From Copilot.');
+
+  const calls = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const claude = calls.find((c) => c.bin === 'claude');
+  assert.deepEqual(claude.argv.slice(0, 5), ['-p', '--output-format', 'text', '--tools', '']);
+  assert.ok(claude.input.includes('less salesy'));
+  const codex = calls.find((c) => c.bin === 'codex');
+  assert.equal(codex.argv[0], 'exec');
+  assert.ok(codex.argv.includes('read-only') && codex.argv.at(-1) === '-');
+  assert.ok(codex.input.includes('A robust, seamless queue.'));
+  const copilot = calls.find((c) => c.bin === 'copilot');
+  assert.equal(copilot.argv[0], '-p');
+  assert.ok(copilot.argv[1].includes('less salesy'));
+  assert.ok(!copilot.argv.some((a) => a.startsWith('--allow')));
+});
+
+test('a failing CLI surfaces its error', async () => {
+  const { env } = fakeBin();
+  await assert.rejects(suggest(request, { backend: 'claude-code', env: { ...env, READMEGEO_CLAUDE_BIN: 'broken' } }), /not signed in/);
+  await assert.rejects(suggest(request, { backend: 'nope', env }), /Unknown backend/);
+});
+
+test('custom command backend reads stdin and prints the answer', async () => {
+  const { env } = fakeBin();
+  const r = await suggest(request, { backend: 'command', env: { ...env, READMEGEO_COMMAND: 'claude --whatever' } });
+  assert.equal(r.suggestion, 'From Claude.');
+});
+
+test('mock backend strips filler', async () => {
+  const r = await suggest({ selection: "In today's world, a robust queue that seamlessly runs jobs." }, { backend: 'mock' });
+  assert.equal(r.suggestion, 'A queue that runs jobs.');
+});

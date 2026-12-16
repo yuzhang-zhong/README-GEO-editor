@@ -1,0 +1,35 @@
+# The same workflow as templates/readme-geo-suggest.yml, run from this checkout,
+# so the editor can be tried on this repository's own README.
+name: README GEO suggest
+run-name: "README GEO suggest ${{ inputs.request_id }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id: { description: Set by the editor, required: true }
+      backend:
+        description: Who writes the suggestion
+        required: true
+        type: choice
+        options: [claude-code, codex, copilot, mock]
+      payload: { description: Set by the editor, required: true }
+
+permissions:
+  contents: write
+
+jobs:
+  suggest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          request_id: ${{ inputs.request_id }}
+          backend: ${{ inputs.backend }}
+          payload: ${{ inputs.payload }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}

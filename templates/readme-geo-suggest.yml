@@ -1,0 +1,37 @@
+# Copy to .github/workflows/readme-geo-suggest.yml in the repository whose README you edit.
+# Then add the secret for the backend you use (Settings → Secrets and variables → Actions):
+#   Claude Code: ANTHROPIC_API_KEY (or CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`)
+#   Codex:       OPENAI_API_KEY
+#   Copilot:     COPILOT_GITHUB_TOKEN (a fine-grained token with the "Copilot Requests" permission)
+name: README GEO suggest
+run-name: "README GEO suggest ${{ inputs.request_id }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id: { description: Set by the editor, required: true }
+      backend:
+        description: Who writes the suggestion
+        required: true
+        type: choice
+        options: [claude-code, codex, copilot]
+      payload: { description: Set by the editor, required: true }
+
+permissions:
+  contents: write   # only to save the answer on the readme-geo-suggestions branch
+
+jobs:
+  suggest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: yuzhang-zhong/README-GEO-editor@v0.1.0
+        with:
+          request_id: ${{ inputs.request_id }}
+          backend: ${{ inputs.backend }}
+          payload: ${{ inputs.payload }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}

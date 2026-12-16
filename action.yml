@@ -1,0 +1,20 @@
+name: README GEO suggest
+description: Ask Claude Code, Codex or Copilot to rewrite one passage of a README, for README GEO editor.
+branding: { icon: edit-3, color: gray-dark }
+inputs:
+  request_id: { description: Id chosen by the editor, required: true }
+  backend: { description: claude-code, codex, copilot or mock, required: true }
+  payload: { description: The request as JSON, required: true }
+  github-token: { description: Token that may write the suggestions branch, default: "${{ github.token }}" }
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with: { node-version: 22 }
+    - shell: bash
+      run: node "$GITHUB_ACTION_PATH/bin/readme-geo-editor.js" suggest --install --publish
+      env:
+        REQUEST_ID: ${{ inputs.request_id }}
+        BACKEND: ${{ inputs.backend }}
+        PAYLOAD: ${{ inputs.payload }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}

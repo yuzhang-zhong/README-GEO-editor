@@ -1,0 +1,17 @@
+{
+  "name": "readme-geo-editor",
+  "version": "0.1.0",
+  "description": "Review SEO/GEO rewrites of a README side by side, ask Claude Code, Codex or Copilot about any sentence, and apply only what you accept.",
+  "type": "module",
+  "bin": { "readme-geo-editor": "bin/readme-geo-editor.js" },
+  "files": ["bin", "src", "app", "action.yml"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node bin/readme-geo-editor.js",
+    "test": "node --test test/*.test.js"
+  },
+  "keywords": ["readme", "geo", "seo", "generative-engine-optimization", "markdown", "editor", "claude-code", "codex", "github-copilot"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/yuzhang-zhong/README-GEO-editor.git" },
+  "homepage": "https://yuzhang-zhong.github.io/README-GEO-editor/"
+}
