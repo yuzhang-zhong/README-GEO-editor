@@ -1,6 +1,6 @@
 // Renders the README the way GitHub shows it, block by block, with the changes marked
 // in place, and maps selections in that rendering back to offsets in the Markdown file.
-import { Parser } from '../vendor/marked.esm.js';
+import { Lexer, Parser } from '../vendor/marked.esm.js';
 import DOMPurify from '../vendor/purify.es.js';
 import { diffSeq, diffWords } from './core/diff.js';
 
@@ -12,16 +12,33 @@ export const FRAME_WIDTH = 896; // The README box on a repository page at deskto
 // ---- Rendering one block ----------------------------------------------------
 
 const htmlCache = new Map();
+const sanitize = (raw) => DOMPurify.sanitize(raw, { FORBID_TAGS: ['style', 'form'], FORBID_ATTR: ['style'] });
 function blockHTML(block, links) {
   const key = block.text;
   if (!htmlCache.has(key)) {
     const tokens = [block.token];
     tokens.links = links || {};
-    const raw = new Parser({ gfm: true }).parse(tokens);
-    htmlCache.set(key, DOMPurify.sanitize(raw, { FORBID_TAGS: ['style', 'form'], FORBID_ATTR: ['style'] }));
+    htmlCache.set(key, sanitize(new Parser({ gfm: true }).parse(tokens)));
     if (htmlCache.size > 2000) htmlCache.delete(htmlCache.keys().next().value);
   }
   return htmlCache.get(key);
+}
+
+/** Point images and links at the repository, keeping the Markdown's own URLs for editing. */
+function resolveIn(el, resolve) {
+  for (const img of el.querySelectorAll('img[src]')) {
+    const src = img.getAttribute('src');
+    img.dataset.mdSrc = src;
+    img.src = resolve(src, false);
+  }
+  for (const a of el.querySelectorAll('a[href]')) {
+    const href = a.getAttribute('href');
+    a.dataset.mdHref = href;
+    if (href.startsWith('#')) continue;
+    a.href = resolve(href, true);
+    a.target = '_blank'; a.rel = 'noopener noreferrer';
+  }
+  for (const input of el.querySelectorAll('input')) input.disabled = true;
 }
 
 function blockEl(unit, links, resolve) {
@@ -29,14 +46,9 @@ function blockEl(unit, links, resolve) {
   el.className = 'blk markdown-body';
   el.innerHTML = blockHTML(unit.block, links);
   el._src = unit.text;
-  for (const img of el.querySelectorAll('img[src]')) img.src = resolve(img.getAttribute('src'), false);
-  for (const a of el.querySelectorAll('a[href]')) {
-    const href = a.getAttribute('href');
-    if (href.startsWith('#')) continue;
-    a.href = resolve(href, true);
-    a.target = '_blank'; a.rel = 'noopener noreferrer';
-  }
-  for (const input of el.querySelectorAll('input')) input.disabled = true;
+  el._unit = unit;
+  el._ctx = { links, resolve };
+  resolveIn(el, resolve);
   // GitHub collapses margins between blocks. Blocks here are separate boxes, so the gap is added back.
   const first = el.firstElementChild?.tagName || '', last = el.lastElementChild?.tagName || '';
   if (/^(H[1-6]|HR)$/.test(first)) el.classList.add('gap-top');
@@ -147,6 +159,53 @@ function markInline(el, oldEl, row) {
     else node.splitText(off).before(del);
   }
   el._idx = null;
+}
+
+// ---- Editing a block in place ------------------------------------------------
+
+/** The rendered-text offset (marks and shown deletions left out) at a point in a block. */
+export function caretOffset(blk, x, y) {
+  let node = null, off = 0;
+  if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); if (p) { node = p.offsetNode; off = p.offset; } }
+  else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); if (r) { node = r.startContainer; off = r.startOffset; } }
+  if (!node || !blk.contains(node)) return null;
+  const idx = indexOf(blk);
+  const hit = idx.nodes.find((n) => n.node === node);
+  if (hit) return hit.start + off;
+  const probe = document.createRange();
+  probe.setStart(node, off);
+  const after = idx.nodes.find((n) => probe.comparePoint(n.node, 0) >= 0);
+  return after ? after.start : idx.R.length;
+}
+
+/** Show a block without change marks, ready to edit. */
+export function cleanBlock(blk) {
+  blk.innerHTML = blockHTML(blk._unit.block, blk._ctx.links);
+  resolveIn(blk, blk._ctx.resolve);
+  for (const input of blk.querySelectorAll('input')) input.disabled = false;
+  blk._idx = null;
+}
+
+/** Render any Markdown into a block (used when switching back from the Markdown editor). */
+export function renderInto(blk, md) {
+  const tokens = Lexer.lex(md, { gfm: true });
+  tokens.links = { ...(blk._ctx.links || {}), ...tokens.links };
+  blk.innerHTML = sanitize(new Parser({ gfm: true }).parse(tokens));
+  resolveIn(blk, blk._ctx.resolve);
+  for (const input of blk.querySelectorAll('input')) input.disabled = false;
+  blk._idx = null;
+}
+
+export function setCaret(blk, r) {
+  blk._idx = null;
+  const idx = indexOf(blk);
+  const sel = window.getSelection();
+  const range = document.createRange();
+  const point = r == null ? null : domPoint(idx, Math.min(r, idx.R.length), false);
+  if (point) range.setStart(...point); else { range.selectNodeContents(blk); range.collapse(false); }
+  range.collapse(true);
+  sel.removeAllRanges(); sel.addRange(range);
+  blk._idx = null;
 }
 
 // ---- Frames ------------------------------------------------------------------

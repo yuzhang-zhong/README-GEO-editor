@@ -97,6 +97,24 @@ code { font-family: var(--mono); font-size: 0.86em; }
 .frame .blk.removed:not(.empty) { opacity: 0.55; text-decoration: line-through; text-decoration-color: var(--red); }
 .frame.left .blk.changed ins, .frame.left .blk.added ins { background: none; }
 
+/* Editing in place: the revised README is the editor. */
+.frame.right .frame-body > .blk[data-start] { cursor: text; }
+.blk.editing { outline: 1px solid var(--frame-border, #d1d9e0); outline-offset: 6px; border-radius: 1px; }
+.blk.editing:focus-within, .blk.editing:focus { outline-color: #0969da; }
+.blk.editing[contenteditable="true"] { caret-color: currentColor; }
+.blk.editing::before { display: none; }
+.blk .md-src {
+  display: block; width: 100%; resize: none; overflow: hidden; margin: 0;
+  font: 13.6px/1.5 ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color: inherit; background: var(--bgColor-muted, #f6f8fa); border: 0; border-radius: 6px; padding: 12px 14px;
+}
+.blk .md-src:focus { outline: none; }
+.edit-bar { display: flex; align-items: center; gap: 16px; margin: 4px 0 4px; font: 13px/1.5 var(--sans); }
+.edit-bar .where { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+.frames.split .edit-bar { font-size: calc(13px / var(--z, 1)); }
+.frames.split .edit-bar .primary { font-size: calc(13px / var(--z, 1)); }
+.frames.split .edit-bar .where { font-size: calc(12px / var(--z, 1)); }
+
 /* A comment sits under the block it is about, like a review comment on GitHub. */
 .note-holder { padding: 0 0 20px; }
 .frames.split .note-holder .note { font-size: calc(14px / var(--z, 1)); }

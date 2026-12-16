@@ -1,7 +1,8 @@
 import { alignUnits, changeCount, diffWords } from './core/diff.js';
 import { splitBlocks } from './core/blocks.js';
 import { contextFor, trimRange } from './core/text.js';
-import { blockAt, domRange, insertAfter, layout, renderDoc, selectionRange } from './view.js';
+import { blockAt, caretOffset, cleanBlock, domRange, insertAfter, layout, renderDoc, renderInto, selectionRange, setCaret } from './view.js';
+import { blocks as toMarkdown, RICH, transport } from './core/edit.js';
 import { DemoSource, GitHubSource, LocalSource } from './sources.js';
 import { discoverEngines } from './engines.js';
 
@@ -12,7 +13,7 @@ const els = {
   undo: $('undo'), pr: $('pr'), commentBtn: $('commentBtn'), status: $('status'),
 };
 const NARROW = window.matchMedia('(max-width: 900px)');
-const state = { source: null, doc: null, rows: [], mode: 'inline', engines: [], note: null };
+const state = { source: null, doc: null, rows: [], mode: 'inline', engines: [], note: null, edit: null };
 
 // ---- Start ----------------------------------------------------------------
 
@@ -79,7 +80,7 @@ function setMode(mode, save = true) {
   if (save) localStorage.setItem('rge.mode', mode);
   for (const b of els.views.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.view === mode));
   els.doc.className = `doc ${mode}`;
-  if (state.doc) render();
+  if (state.doc) { endEdit(); render(); }
 }
 els.views.addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.view; if (v) setMode(v); });
 NARROW.addEventListener('change', () => setMode(localStorage.getItem('rge.mode') || 'inline', false));
@@ -134,7 +135,7 @@ let selTimer;
 document.addEventListener('selectionchange', () => { clearTimeout(selTimer); selTimer = setTimeout(updateCommentButton, 120); });
 
 function updateCommentButton() {
-  const busy = state.note && state.note.stage !== 'ask';
+  const busy = state.edit || (state.note && state.note.stage !== 'ask');
   const sel = !els.doc.hidden && !busy && selectionRange(els.frames);
   if (!sel) { els.commentBtn.hidden = true; return; }
   state.pendingSel = sel;
@@ -290,10 +291,138 @@ function showError(err) {
   box.hidden = false;
 }
 
+// ---- Editing the revised README directly ------------------------------------
+// Click into any block of the revised README to edit it as it renders on GitHub.
+// Tables, code blocks and raw HTML open as Markdown. Save writes that one block back.
+
+els.frames.addEventListener('click', (e) => {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const blk = e.target.closest('.frame.right .frame-body > .blk[data-start]');
+  if (!blk || blk === state.edit?.blk) return;
+  if (!window.getSelection().isCollapsed) return; // A drag selects text to comment on.
+  e.preventDefault(); // Links open with Cmd or Ctrl-click.
+  if (state.edit) { if (!saveEdit()) return; }
+  if (state.note) {
+    const empty = state.note.stage === 'ask' && !state.note.el.querySelector('.ask').value.trim();
+    if (!empty) { toast('Apply or close the comment first.'); return; }
+    closeNote();
+  }
+  startEdit(blk, e.clientX, e.clientY);
+});
+
+function startEdit(blk, x, y) {
+  const at = caretOffset(blk, x, y);
+  const src = blk._src;
+  const edit = { blk, start: Number(blk.dataset.start), end: Number(blk.dataset.end), src, base: src, mode: 'rich' };
+  state.edit = edit;
+  els.commentBtn.hidden = true;
+  const bar = $('editTpl').content.firstElementChild.cloneNode(true);
+  edit.bar = bar;
+  bar.querySelector('.save').addEventListener('click', () => saveEdit());
+  bar.querySelector('.cancel').addEventListener('click', () => cancelEdit());
+  bar.querySelector('.as-md').addEventListener('click', () => toggleMarkdown());
+  bar.querySelector('.where').textContent = state.source.kind === 'github' ? `Saves as a commit on ${state.source.revisedLabel}` : state.source.kind === 'demo' ? 'Saves in this demo' : `Saves to ${state.source.file}`;
+  blk.classList.add('editing');
+  edit.remove = insertAfter(els.frames, blk, bar);
+  if (RICH.has(blk._unit.block.token.type)) richMode(at);
+  else markdownMode(src);
+}
+
+function richMode(at) {
+  const edit = state.edit, blk = edit.blk;
+  if (edit.mode === 'md') { edit.base = edit.ta.value; renderInto(blk, edit.base); }
+  else cleanBlock(blk);
+  edit.mode = 'rich';
+  edit.before = toMarkdown(blk);
+  blk.contentEditable = 'true';
+  blk.spellcheck = true;
+  document.execCommand('defaultParagraphSeparator', false, 'p');
+  edit.bar.querySelector('.as-md').textContent = 'Markdown';
+  blk.focus({ preventScroll: true });
+  setCaret(blk, at);
+  layout(els.frames);
+}
+
+function markdownMode(md) {
+  const edit = state.edit, blk = edit.blk;
+  blk.contentEditable = 'false';
+  edit.mode = 'md';
+  const ta = Object.assign(document.createElement('textarea'), { className: 'md-src', value: md, spellcheck: false });
+  ta.setAttribute('aria-label', 'Markdown of this block');
+  ta.addEventListener('input', () => { grow(ta); layout(els.frames); });
+  edit.ta = ta;
+  blk.replaceChildren(ta);
+  edit.bar.querySelector('.as-md').textContent = 'Preview';
+  requestAnimationFrame(() => { grow(ta); layout(els.frames); ta.focus({ preventScroll: true }); });
+}
+
+function toggleMarkdown() {
+  const edit = state.edit;
+  if (!edit) return;
+  if (edit.mode === 'rich') markdownMode(currentMarkdown());
+  else richMode(null);
+}
+
+/** The block's Markdown as it stands in the editor. */
+function currentMarkdown() {
+  const edit = state.edit;
+  if (edit.mode === 'md') return edit.ta.value;
+  return transport(edit.before, toMarkdown(edit.blk), edit.base);
+}
+
+/** Returns false when the edit could not be closed (still saving). */
+function saveEdit() {
+  const edit = state.edit;
+  if (!edit) return true;
+  if (edit.saving) return false;
+  const md = currentMarkdown().replace(/\s+$/, '').replace(/^\n+/, '');
+  if (md === edit.src) { cancelEdit(); return true; }
+  edit.saving = true;
+  const btn = edit.bar.querySelector('.save');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  state.source.apply({ start: edit.start, end: edit.end, expected: edit.src, replacement: md, note: 'Edit by hand' })
+    .then((doc) => {
+      state.doc = doc;
+      endEdit();
+      render();
+      flash(edit.start);
+      toast(state.source.kind === 'github' ? `Committed to ${state.source.revisedLabel}.` : 'Saved.', true);
+    })
+    .catch((err) => {
+      edit.saving = false; btn.disabled = false; btn.textContent = 'Save';
+      toast(err.message);
+    });
+  return true;
+}
+
+function cancelEdit() {
+  if (!state.edit) return;
+  endEdit();
+  render();
+}
+
+function endEdit() {
+  const edit = state.edit;
+  if (!edit) return;
+  state.edit = null;
+  edit.remove?.();
+  edit.blk.contentEditable = 'false';
+  edit.blk.classList.remove('editing');
+}
+
+// Plain text only, so pasted styles never reach the README.
+els.frames.addEventListener('paste', (e) => {
+  if (!state.edit || state.edit.mode !== 'rich' || !state.edit.blk.contains(e.target)) return;
+  e.preventDefault();
+  document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+});
+let layoutFrame;
+els.frames.addEventListener('input', () => { cancelAnimationFrame(layoutFrame); layoutFrame = requestAnimationFrame(() => layout(els.frames)); });
+
 // ---- Undo, navigation, small things ---------------------------------------
 
 els.undo.addEventListener('click', async () => {
-  try { state.doc = await state.source.undo(); closeNote(); render(); toast('Undone.'); }
+  try { state.doc = await state.source.undo(); closeNote(); endEdit(); render(); toast('Undone.'); }
   catch (e) { toast(e.message); }
 });
 
@@ -310,7 +439,12 @@ function nextChange() {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (state.edit) {
+    if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
+    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveEdit(); }
+    return;
+  }
+  if (e.target.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'j' && state.doc) nextChange();
   if (e.key === 'Escape') closeNote();
 });
