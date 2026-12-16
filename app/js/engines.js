@@ -47,8 +47,8 @@ export async function discoverEngines(source, bridgeBase) {
 // The demo engine only removes common filler, so the page works with nothing installed.
 const FILLER = [
   [/\bIn today's [^,]+,\s*/gi, ''],
-  [/\bseamlessly\s+/gi, ''],
-  [/\b(robust|cutting-edge|powerful|innovative|state-of-the-art|comprehensive|blazing-fast)\s+/gi, ''],
+  [/\bseamlessly(\s+|$)/gi, ''],
+  [/\b(robust|cutting-edge|powerful|innovative|state-of-the-art|comprehensive|blazing-fast)(\s+|$)/gi, ''],
   [/\bleverag(e|es|ing)\b/gi, (m) => m.replace(/leverag/i, 'us')],
   [/\bunlock(s|ing)? the (full )?(power|potential) of\b/gi, 'use'],
   [/\s+—\s+/g, ', '],
@@ -58,6 +58,8 @@ async function demoAsk({ selection }, { signal }) {
   await sleep(1400, signal);
   let out = selection;
   for (const [re, to] of FILLER) out = out.replace(re, to);
-  out = out.replace(/ {2,}/g, ' ').replace(/^(\s*)([a-z])/, (m, s, c) => s + c.toUpperCase());
+  out = out.replace(/ {2,}/g, ' ').trim();
+  // Keep a sentence start capitalised, but leave a mid-sentence selection in lower case.
+  if (/^\s*[A-Z]/.test(selection)) out = out.replace(/^[a-z]/, (c) => c.toUpperCase());
   return { suggestion: out, why: out === selection ? 'The demo found no filler here. Pick Claude Code, Codex or Copilot for a real rewrite.' : 'Removed filler words. The demo does not use AI.' };
 }
