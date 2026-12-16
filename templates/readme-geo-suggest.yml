@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: yuzhang-zhong/README-GEO-editor@v0.1.0
+      - uses: yuzhang-zhong/README-GEO-editor@main
         with:
           request_id: ${{ inputs.request_id }}
           backend: ${{ inputs.backend }}
