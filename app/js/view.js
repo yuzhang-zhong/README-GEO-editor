@@ -1,125 +1,248 @@
-// Renders aligned rows as reading text and maps DOM selections back to file offsets.
+// Renders the README the way GitHub shows it, block by block, with the changes marked
+// in place, and maps selections in that rendering back to offsets in the Markdown file.
+import { Parser } from '../vendor/marked.esm.js';
+import DOMPurify from '../vendor/purify.es.js';
+import { diffSeq, diffWords } from './core/diff.js';
 
-export function classify(text) {
-  const out = new Map();
-  let start = 0, fence = null;
-  for (const line of text.split('\n')) {
-    let cls = 'p', prefix = 0, m;
-    if (fence) {
-      if (new RegExp(`^\\s*${fence}`).test(line)) { cls = 'fence'; fence = null; } else cls = 'code';
-    } else if ((m = /^\s*(```+|~~~+)/.exec(line))) { cls = 'fence'; fence = m[1][0] === '`' ? '```' : '~~~'; }
-    else if (!line.trim()) cls = 'blank';
-    else if ((m = /^(#{1,6})\s+/.exec(line))) { cls = `h${m[1].length}`; prefix = m[0].length; }
-    else if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) cls = 'hr';
-    else if ((m = /^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/.exec(line))) { cls = 'li'; prefix = m[0].length; }
-    else if ((m = /^\s*>\s?/.exec(line))) { cls = 'quote-line'; prefix = m[0].length; }
-    else if (/^\s*\|/.test(line)) cls = 'table';
-    else if (/^\s*</.test(line)) cls = 'html';
-    out.set(start, { cls, prefix });
-    start += line.length + 1;
+// GitHub's "book" octicon (MIT), as on the README box of a repository page.
+const BOOK = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"/></svg>';
+
+export const FRAME_WIDTH = 896; // The README box on a repository page at desktop width.
+
+// ---- Rendering one block ----------------------------------------------------
+
+const htmlCache = new Map();
+function blockHTML(block, links) {
+  const key = block.text;
+  if (!htmlCache.has(key)) {
+    const tokens = [block.token];
+    tokens.links = links || {};
+    const raw = new Parser({ gfm: true }).parse(tokens);
+    htmlCache.set(key, DOMPurify.sanitize(raw, { FORBID_TAGS: ['style', 'form'], FORBID_ATTR: ['style'] }));
+    if (htmlCache.size > 2000) htmlCache.delete(htmlCache.keys().next().value);
   }
-  return out;
+  return htmlCache.get(key);
 }
 
-function lineEl(info) {
+function blockEl(unit, links, resolve) {
   const el = document.createElement('div');
-  el.className = `line ${info.cls}`;
+  el.className = 'blk markdown-body';
+  el.innerHTML = blockHTML(unit.block, links);
+  el._src = unit.text;
+  for (const img of el.querySelectorAll('img[src]')) img.src = resolve(img.getAttribute('src'), false);
+  for (const a of el.querySelectorAll('a[href]')) {
+    const href = a.getAttribute('href');
+    if (href.startsWith('#')) continue;
+    a.href = resolve(href, true);
+    a.target = '_blank'; a.rel = 'noopener noreferrer';
+  }
+  for (const input of el.querySelectorAll('input')) input.disabled = true;
+  // GitHub collapses margins between blocks. Blocks here are separate boxes, so the gap is added back.
+  const first = el.firstElementChild?.tagName || '', last = el.lastElementChild?.tagName || '';
+  if (/^(H[1-6]|HR)$/.test(first)) el.classList.add('gap-top');
+  if (last === 'HR') el.classList.add('gap-bottom');
   return el;
 }
 
-/** Append segments to a line, splitting off the Markdown prefix so it can be dimmed. */
-function fill(el, segs, lineStart, prefix, mapped) {
-  for (const seg of segs) {
-    let { text, pos } = seg;
-    while (text) {
-      const inPrefix = pos < prefix;
-      const take = inPrefix ? Math.min(text.length, prefix - pos) : text.length;
-      const piece = text.slice(0, take);
-      const tag = seg.mark === 'del' ? 'del' : seg.mark === 'ins' ? 'ins' : 'span';
-      const span = document.createElement(tag);
-      span.textContent = piece;
-      if (inPrefix) span.classList.add('mk');
-      if (mapped && seg.side === 'b') span.dataset.off = String(lineStart + pos);
-      el.append(span);
-      text = text.slice(take);
-      pos += take;
-    }
-  }
-  if (!segs.length || segs.every((s) => !s.text)) el.append(document.createTextNode(''));
+const empty = () => Object.assign(document.createElement('div'), { className: 'blk empty' });
+
+// ---- Text index: rendered characters <-> Markdown characters -----------------
+
+function textNodes(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement.closest('.x-del') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  const nodes = [];
+  let R = '';
+  while (walker.nextNode()) { nodes.push({ node: walker.currentNode, start: R.length }); R += walker.currentNode.data; }
+  return { nodes, R };
 }
 
-export function renderRows(container, rows, mode, leftInfo, rightInfo) {
-  const frag = document.createDocumentFragment();
+function align(R, S) {
+  const r2s = new Int32Array(R.length).fill(-1), s2r = new Int32Array(S.length).fill(-1);
+  if (R.length + S.length <= 12000) {
+    for (const op of diffSeq(R.split(''), S.split(''))) if (op.t === 'eq') { r2s[op.a] = op.b; s2r[op.b] = op.a; }
+  } else {
+    // Very large blocks: the rendered text is close to a subsequence of the source.
+    let j = 0;
+    for (let i = 0; i < R.length; i++) {
+      const k = S.indexOf(R[i], j);
+      if (k >= 0 && k - j < 400) { r2s[i] = k; s2r[k] = i; j = k + 1; }
+    }
+  }
+  return { r2s, s2r };
+}
+
+function indexOf(el) {
+  if (!el._idx) { const { nodes, R } = textNodes(el); el._idx = { nodes, R, ...align(R, el._src) }; }
+  return el._idx;
+}
+
+/** Source range [s, e) of a block to a rendered range [a, b), or null if it renders to nothing. */
+function toRendered(idx, s, e) {
+  let a = -1, b = -1;
+  for (let j = s; j < e; j++) if (idx.s2r[j] >= 0) { a = idx.s2r[j]; break; }
+  for (let j = e - 1; j >= s; j--) if (idx.s2r[j] >= 0) { b = idx.s2r[j] + 1; break; }
+  return a >= 0 && b > a ? [a, b] : null;
+}
+
+function renderedAt(idx, p) {
+  for (let j = p; j < idx.s2r.length; j++) if (idx.s2r[j] >= 0) return idx.s2r[j];
+  return idx.R.length;
+}
+
+function domPoint(idx, r, preferNext) {
+  for (const { node, start } of idx.nodes) {
+    const end = start + node.data.length;
+    if (r < end || (r === end && !preferNext)) return [node, r - start];
+  }
+  const last = idx.nodes[idx.nodes.length - 1];
+  return last ? [last.node, last.node.data.length] : null;
+}
+
+/** Wrap rendered ranges in `tag`, from the end so earlier offsets stay valid. */
+function wrap(idx, ranges, tag) {
+  for (const [a, b] of [...ranges].sort((x, y) => y[0] - x[0])) {
+    for (let i = idx.nodes.length - 1; i >= 0; i--) {
+      const { node, start } = idx.nodes[i];
+      const x = Math.max(a, start), y = Math.min(b, start + node.data.length);
+      if (x >= y || !node.data.slice(x - start, y - start).trim()) continue;
+      let target = node;
+      if (y - start < node.data.length) target.splitText(y - start);
+      if (x - start > 0) target = target.splitText(x - start);
+      const w = document.createElement(tag);
+      target.replaceWith(w);
+      w.append(target);
+    }
+  }
+}
+
+function markSide(el, segs, mark) {
+  const idx = indexOf(el);
+  wrap(idx, segs.filter((s) => s.mark === mark).map((s) => toRendered(idx, s.pos, s.pos + s.text.length)).filter(Boolean), mark);
+  el._idx = null;
+}
+
+/** Track changes in one block: insertions highlighted, deleted words shown where they were. */
+function markInline(el, oldEl, row) {
+  const { inline } = diffWords(row.left.text, row.right.text);
+  markSide(el, inline, 'ins');
+  const oldIdx = indexOf(oldEl), idx = indexOf(el);
+  const inserts = [];
+  inline.forEach((seg, i) => {
+    if (seg.mark !== 'del') return;
+    const range = toRendered(oldIdx, seg.pos, seg.pos + seg.text.length);
+    const text = range && oldIdx.R.slice(range[0], range[1]).replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    const next = inline.slice(i + 1).find((s) => s.side === 'b');
+    inserts.push({ at: renderedAt(idx, next ? next.pos : row.right.text.length), text });
+  });
+  for (const { at, text } of inserts.sort((x, y) => y.at - x.at)) {
+    const point = domPoint(idx, at, true);
+    if (!point) continue;
+    const [node, off] = point;
+    const del = Object.assign(document.createElement('del'), { className: 'x-del', textContent: text });
+    if (off === 0) node.before(del);
+    else if (off >= node.data.length) node.after(del);
+    else node.splitText(off).before(del);
+  }
+  el._idx = null;
+}
+
+// ---- Frames ------------------------------------------------------------------
+
+function frame(side, label) {
+  const f = document.createElement('section');
+  f.className = `frame ${side}`;
+  f.innerHTML = `<header class="frame-head">${BOOK}<span class="frame-title">README</span><span class="frame-label"></span></header><div class="frame-body"></div>`;
+  f.querySelector('.frame-label').textContent = label;
+  return f;
+}
+
+/**
+ * Render aligned block rows into `root`.
+ * mode: 'split' (original next to revised), 'inline' (one README, track changes), 'clean' (revised only).
+ */
+export function renderDoc(root, { rows, mode, links, labels, resolve }) {
+  const right = frame('right', mode === 'inline' ? `changes against ${labels.original}` : labels.revised);
+  const left = mode === 'split' ? frame('left', labels.original) : null;
+  const rb = right.querySelector('.frame-body'), lb = left?.querySelector('.frame-body');
+  const resA = (u, link) => resolve(u, 'original', link), resB = (u, link) => resolve(u, 'revised', link);
+
   rows.forEach((row, i) => {
     if (mode === 'clean' && !row.right) return;
-    const r = document.createElement('div');
-    r.className = `row ${mode === 'clean' ? 'same' : row.kind}`;
+    const kind = mode === 'clean' ? 'same' : row.kind;
+    let r;
+    if (row.right) {
+      r = blockEl(row.right, links.revised, resB);
+      r.dataset.start = String(row.right.start);
+      r.dataset.end = String(row.right.start + row.right.text.length);
+    } else r = mode === 'inline' ? blockEl(row.left, links.original, resA) : empty();
+    r.classList.add(kind);
     r.dataset.row = String(i);
-
-    if (mode === 'split') {
-      const left = document.createElement('div');
-      left.className = 'cell left';
-      if (row.left) {
-        const info = leftInfo.get(row.left.start) || { cls: 'p', prefix: 0 };
-        const el = lineEl(info);
-        fill(el, info.cls === 'blank' ? [] : row.left.segs, row.left.start, info.prefix, false);
-        left.append(el);
-      }
-      r.append(left);
+    rb.append(r);
+    if (left) {
+      const l = row.left ? blockEl(row.left, links.original, resA) : empty();
+      l.classList.add(kind);
+      l.dataset.row = String(i);
+      lb.append(l);
+      if (kind === 'changed') { markSide(l, row.left.segs, 'del'); markSide(r, row.right.segs, 'ins'); }
+    } else if (kind === 'changed') {
+      markInline(r, blockEl(row.left, links.original, resA), row);
     }
-
-    const right = document.createElement('div');
-    right.className = 'cell right';
-    const side = row.right || row.left;
-    const info = (row.right ? rightInfo.get(row.right.start) : leftInfo.get(row.left.start)) || { cls: 'p', prefix: 0 };
-    const el = lineEl(info);
-    if (row.right) el.dataset.start = String(row.right.start);
-    let segs;
-    if (mode === 'split') segs = row.right ? row.right.segs : [];
-    else if (mode === 'clean') segs = row.right.segs.map((s) => ({ ...s, mark: null }));
-    else segs = row.inline || side.segs;
-    if (mode === 'split' && !row.right) { /* nothing on the right */ }
-    else {
-      el.classList.add('inline-line');
-      fill(el, info.cls === 'blank' ? [] : segs, side.start, info.prefix, !!row.right || mode === 'inline');
-      right.append(el);
-    }
-    r.append(right);
-    frag.append(r);
   });
-  container.replaceChildren(frag);
+  root.replaceChildren(...(left ? [left, right] : [right]));
+  root.className = `frames ${mode}`;
+  for (const img of root.querySelectorAll('img')) img.addEventListener('load', () => layout(root), { once: true });
+  layout(root);
 }
 
-// ---- Selection <-> offsets -------------------------------------------------
-
-function textNodes(root) {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const out = [];
-  while (walker.nextNode()) out.push(walker.currentNode);
-  return out;
+/** Side by side: scale both frames to fit at GitHub's width, and line up each pair of blocks. */
+export function layout(root) {
+  if (!root.classList.contains('split')) { root.style.zoom = ''; root.style.removeProperty('--z'); return; }
+  const z = Math.min(1, root.parentElement.clientWidth / (FRAME_WIDTH * 2 + 24));
+  root.style.zoom = String(z);
+  root.style.setProperty('--z', String(z));
+  const all = [...root.querySelectorAll('.frame-body > *')];
+  for (const el of all) el.style.minHeight = '';
+  const heights = new Map();
+  // Measured after zoom, so divide it back out; fractional heights keep long documents lined up.
+  for (const el of all) heights.set(el.dataset.row, Math.max(heights.get(el.dataset.row) || 0, el.getBoundingClientRect().height / z));
+  for (const el of all) el.style.minHeight = `${heights.get(el.dataset.row)}px`;
 }
 
-/** Offset in the revised file for a DOM point, or null when outside the revised text. */
-function pointOffset(node, offset, isEnd) {
-  if (node.nodeType !== Node.TEXT_NODE) {
-    const child = node.childNodes[offset];
-    const nodes = textNodes(child || node);
-    if (child && nodes.length) { node = nodes[0]; offset = 0; }
-    else if (nodes.length) { node = nodes[nodes.length - 1]; offset = node.length; }
-    else return null;
+// ---- Selection <-> file offsets ------------------------------------------------
+
+const revisedBlocks = (root) => [...root.querySelectorAll('.frame.right .blk[data-start]')];
+const hostOf = (n) => (n.nodeType === 1 ? n : n.parentElement);
+
+function pointToSource(root, container, offset, isEnd) {
+  const probe = document.createRange();
+  probe.setStart(container, offset);
+  const blk = hostOf(container).closest('.frame.right .blk[data-start]');
+  if (!blk) {
+    // Between blocks, or on a block that only exists in the original.
+    const blocks = revisedBlocks(root);
+    if (isEnd) {
+      const before = [...blocks].reverse().find((b) => probe.comparePoint(b, b.childNodes.length) <= 0);
+      return before ? Number(before.dataset.end) : null;
+    }
+    const after = blocks.find((b) => probe.comparePoint(b, 0) >= 0);
+    return after ? Number(after.dataset.start) : null;
   }
-  const span = node.parentElement;
-  if (span?.dataset.off != null) return Number(span.dataset.off) + offset;
-  // Inside a deletion or a dimmed prefix: snap to the nearest mapped text.
-  const line = span?.closest('.line');
-  if (!line) return null;
-  const mapped = [...line.querySelectorAll('[data-off]')];
-  if (!mapped.length) return line.dataset.start != null ? Number(line.dataset.start) : null;
-  const after = mapped.find((m) => span.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING);
-  if (!isEnd && after) return Number(after.dataset.off);
-  const before = mapped.reverse().find((m) => span.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_PRECEDING);
-  if (before) return Number(before.dataset.off) + before.textContent.length;
-  return Number((after || mapped[0]).dataset.off);
+  const idx = indexOf(blk);
+  let r = idx.R.length;
+  for (const { node, start } of idx.nodes) {
+    if (node === container) { r = start + offset; break; }
+    if (probe.comparePoint(node, 0) > 0) { r = start; break; }
+  }
+  const base = Number(blk.dataset.start);
+  if (isEnd) {
+    for (let k = r - 1; k >= 0; k--) if (idx.r2s[k] >= 0) return base + idx.r2s[k] + 1;
+    return base;
+  }
+  for (let k = r; k < idx.R.length; k++) if (idx.r2s[k] >= 0) return base + idx.r2s[k];
+  return Number(blk.dataset.end);
 }
 
 export function selectionRange(root) {
@@ -127,38 +250,59 @@ export function selectionRange(root) {
   if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
   const range = sel.getRangeAt(0);
   if (!root.contains(range.commonAncestorContainer)) return null;
-  // Ignore selections made in the original column.
-  const startCell = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement).closest('.cell');
-  if (startCell?.classList.contains('left')) return null;
-  const start = pointOffset(range.startContainer, range.startOffset, false);
-  const end = pointOffset(range.endContainer, range.endOffset, true);
+  if (hostOf(range.startContainer).closest('.frame.left, .frame-head, .note-holder')) return null;
+  const start = pointToSource(root, range.startContainer, range.startOffset, false);
+  const end = pointToSource(root, range.endContainer, range.endOffset, true);
   if (start == null || end == null || end <= start) return null;
   return { start, end, rect: range.getBoundingClientRect() };
 }
 
-/** A DOM Range covering [start, end) of the revised text, for highlighting. */
-export function domRange(root, start, end) {
-  const spans = [...root.querySelectorAll('[data-off]')];
-  const find = (off, isEnd) => {
-    for (const s of spans) {
-      const a = Number(s.dataset.off), b = a + s.textContent.length;
-      if (off >= a && (isEnd ? off <= b : off < b)) return [s.firstChild, off - a];
-    }
-    return null;
+function blockFor(root, offset, isEnd) {
+  const blocks = revisedBlocks(root);
+  const inside = (b) => {
+    const s = Number(b.dataset.start), e = Number(b.dataset.end);
+    return isEnd ? offset > s && offset <= e : offset >= s && offset < e;
   };
-  const a = find(start, false), b = find(end, true);
-  if (!a || !b) return null;
-  const r = document.createRange();
-  r.setStart(a[0], a[1]);
-  r.setEnd(b[0], b[1]);
-  return r;
+  return blocks.find(inside)
+    || (isEnd ? [...blocks].reverse().find((b) => Number(b.dataset.end) <= offset) : blocks.find((b) => Number(b.dataset.start) >= offset));
 }
 
-/** The row element holding a file offset in the revised text. */
-export function rowAt(root, offset) {
+/** A DOM Range over [start, end) of the revised file, for highlighting. */
+export function domRange(root, start, end) {
+  const a = blockFor(root, start, false), b = blockFor(root, end, true);
+  if (!a || !b) return null;
+  const ia = indexOf(a), ib = indexOf(b);
+  const ra = renderedAt(ia, Math.max(0, start - Number(a.dataset.start)));
+  const local = Math.min(end - Number(b.dataset.start), ib.s2r.length);
+  let rb = -1;
+  for (let j = local - 1; j >= 0; j--) if (ib.s2r[j] >= 0) { rb = ib.s2r[j] + 1; break; }
+  const pa = domPoint(ia, ra, true), pb = rb >= 0 ? domPoint(ib, rb, false) : null;
+  if (!pa || !pb) return null;
+  const r = document.createRange();
+  r.setStart(...pa); r.setEnd(...pb);
+  return r.collapsed ? null : r;
+}
+
+/** The rendered block in the revised README that holds a file offset. */
+export function blockAt(root, offset) {
   let best = null;
-  for (const line of root.querySelectorAll('.cell.right .line[data-start]')) {
-    if (Number(line.dataset.start) <= offset) best = line; else break;
+  for (const b of revisedBlocks(root)) { if (Number(b.dataset.start) <= offset) best = b; else break; }
+  return best || revisedBlocks(root)[0] || null;
+}
+
+/** Put a comment right under a block, keeping the two frames lined up. Returns a remover. */
+export function insertAfter(root, blk, el) {
+  const holder = Object.assign(document.createElement('div'), { className: 'note-holder' });
+  holder.dataset.row = 'note';
+  holder.append(el);
+  blk.after(holder);
+  const twin = root.querySelector(`.frame.left .frame-body > [data-row="${blk.dataset.row}"]`);
+  let spacer = null;
+  if (twin) {
+    spacer = Object.assign(document.createElement('div'), { className: 'note-holder spacer' });
+    spacer.dataset.row = 'note';
+    twin.after(spacer);
   }
-  return best?.closest('.row') || null;
+  layout(root);
+  return () => { holder.remove(); spacer?.remove(); layout(root); };
 }

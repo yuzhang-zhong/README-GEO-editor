@@ -91,3 +91,20 @@ test('the bridge serves the editor itself', async () => {
     assert.equal((await fetch(`${base}/../package.json`)).status, 404);
   } finally { server.closeAllConnections(); server.close(); }
 });
+
+test('assets: only images inside the README folder', async () => {
+  const path = repo();
+  const dir = path.slice(0, -'README.md'.length);
+  writeFileSync(join(dir, 'logo.png'), 'PNG');
+  const { server, base } = await start({ file: new LocalFile(path) });
+  try {
+    const ok = await fetch(`${base}/api/asset?path=logo.png`);
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get('content-type'), 'image/png');
+    assert.match(ok.headers.get('content-security-policy'), /sandbox/);
+    assert.equal(await ok.text(), 'PNG');
+    for (const bad of ['README.md', '../../etc/passwd', '/etc/hosts', 'missing.png']) {
+      assert.equal((await fetch(`${base}/api/asset?path=${encodeURIComponent(bad)}`)).status, 404, bad);
+    }
+  } finally { server.close(); }
+});

@@ -1,18 +1,18 @@
-import { alignDocs, changeCount, diffWords } from './core/diff.js';
+import { alignUnits, changeCount, diffWords } from './core/diff.js';
+import { splitBlocks } from './core/blocks.js';
 import { contextFor, trimRange } from './core/text.js';
-import { classify, domRange, renderRows, rowAt, selectionRange } from './view.js';
+import { blockAt, domRange, insertAfter, layout, renderDoc, selectionRange } from './view.js';
 import { DemoSource, GitHubSource, LocalSource } from './sources.js';
 import { discoverEngines } from './engines.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  bar: document.querySelector('.bar'), doc: $('doc'), rows: $('rows'), start: $('start'),
+  bar: document.querySelector('.bar'), doc: $('doc'), frames: $('frames'), start: $('start'),
   docName: $('docName'), next: $('nextChange'), views: $('views'), engine: $('engine'),
   undo: $('undo'), pr: $('pr'), commentBtn: $('commentBtn'), status: $('status'),
-  leftLabel: $('leftLabel'), rightLabel: $('rightLabel'),
 };
 const NARROW = window.matchMedia('(max-width: 900px)');
-const state = { source: null, doc: null, rows: [], mode: 'split', engines: [], note: null };
+const state = { source: null, doc: null, rows: [], mode: 'inline', engines: [], note: null };
 
 // ---- Start ----------------------------------------------------------------
 
@@ -65,7 +65,7 @@ async function open(source) {
   els.docName.append(s.title, Object.assign(document.createElement('span'), { textContent: s.kind === 'demo' || s.title === s.file ? '' : ` / ${s.file}` }));
   els.docName.href = s.kind === 'github' ? `https://github.com/${s.repo}/blob/${s.revisedLabel}/${s.file}` : '#';
   document.title = `${s.title} · README GEO editor`;
-  setMode(localStorage.getItem('rge.mode') || 'split', false);
+  setMode(localStorage.getItem('rge.mode') || 'inline', false);
   render();
   state.engines = await discoverEngines(s, state.bridge);
   fillEngines();
@@ -82,18 +82,27 @@ function setMode(mode, save = true) {
   if (state.doc) render();
 }
 els.views.addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.view; if (v) setMode(v); });
-NARROW.addEventListener('change', () => setMode(localStorage.getItem('rge.mode') || 'split', false));
+NARROW.addEventListener('change', () => setMode(localStorage.getItem('rge.mode') || 'inline', false));
+new ResizeObserver(() => layout(els.frames)).observe(els.doc);
 
 function render() {
   const { original, current, canUndo } = state.doc;
   const s = state.source;
-  state.rows = alignDocs(original, current);
-  renderRows(els.rows, state.rows, state.mode, classify(original), classify(current));
+  const A = splitBlocks(original), B = splitBlocks(current);
+  const unit = (block) => ({ text: block.text, start: block.start, block });
+  state.rows = alignUnits(A.map(unit), B.map(unit));
+  renderDoc(els.frames, {
+    rows: state.rows, mode: state.mode,
+    links: { original: A.links, revised: B.links },
+    labels: { original: s.originalLabel, revised: s.revisedLabel },
+    resolve: (url, side, link) => (s.resolve ? s.resolve(url, side, link) : url),
+  });
+  if (s.privateImage) {
+    for (const img of els.frames.querySelectorAll('img')) s.privateImage(img.src).then((u) => { if (u) img.src = u; });
+  }
   const n = changeCount(state.rows);
   els.next.textContent = n ? `${n} change${n > 1 ? 's' : ''}` : 'No changes yet';
   els.next.disabled = !n;
-  els.leftLabel.innerHTML = `Original <b>${esc(s.originalLabel)}</b>`;
-  els.rightLabel.innerHTML = state.mode === 'inline' ? `Changes against <b>${esc(s.originalLabel)}</b>` : `Revised <b>${esc(s.revisedLabel)}</b>`;
   els.undo.hidden = !canUndo;
   els.pr.hidden = !(s.kind === 'github' && s.branchExists && original !== current);
   if (s.prUrl) els.pr.href = s.prUrl;
@@ -126,7 +135,7 @@ document.addEventListener('selectionchange', () => { clearTimeout(selTimer); sel
 
 function updateCommentButton() {
   const busy = state.note && state.note.stage !== 'ask';
-  const sel = !els.doc.hidden && !busy && selectionRange(els.rows);
+  const sel = !els.doc.hidden && !busy && selectionRange(els.frames);
   if (!sel) { els.commentBtn.hidden = true; return; }
   state.pendingSel = sel;
   els.commentBtn.hidden = false;
@@ -176,23 +185,15 @@ function openNote(start, end) {
 
 function placeNote() {
   const note = state.note;
-  const row = rowAt(els.rows, note.end - 1) || els.rows.lastElementChild;
-  const holder = document.createElement('div');
-  holder.className = 'row note-row';
-  if (state.mode === 'split') holder.append(Object.assign(document.createElement('div'), { className: 'cell left' }));
-  const cell = Object.assign(document.createElement('div'), { className: 'cell right' });
-  cell.append(note.el);
-  holder.append(cell);
-  // Skip past a following blank line so the note sits under the paragraph.
-  row.after(holder);
-  note.holder?.remove();
-  note.holder = holder;
+  note.remove?.();
+  const blk = blockAt(els.frames, note.end - 1);
+  note.remove = blk ? insertAfter(els.frames, blk, note.el) : null;
   highlight();
 }
 
 function highlight() {
   if (!window.CSS?.highlights || !state.note) return;
-  const r = domRange(els.rows, state.note.start, state.note.end);
+  const r = domRange(els.frames, state.note.start, state.note.end);
   if (r) CSS.highlights.set('pending', new Highlight(r)); else CSS.highlights.delete('pending');
 }
 
@@ -200,7 +201,7 @@ function closeNote() {
   const note = state.note;
   if (!note) return;
   note.controller?.abort();
-  note.holder?.remove();
+  note.remove?.();
   state.note = null;
   if (window.CSS?.highlights) CSS.highlights.delete('pending');
 }
@@ -298,8 +299,9 @@ els.undo.addEventListener('click', async () => {
 
 els.next.addEventListener('click', nextChange);
 function nextChange() {
-  const changed = [...els.rows.querySelectorAll('.row.changed, .row.added, .row.removed')]
-    .filter((r) => !r.previousElementSibling?.matches('.row.changed, .row.added, .row.removed'));
+  const sel = '.blk.changed, .blk.added, .blk.removed';
+  const changed = [...els.frames.querySelectorAll(`.frame.right .frame-body > :is(${sel})`)]
+    .filter((r) => !r.previousElementSibling?.matches(sel));
   if (!changed.length) return;
   const y = 120;
   const next = changed.find((r) => r.getBoundingClientRect().top > y + 4) || changed[0];
@@ -314,7 +316,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 function flash(offset) {
-  const row = rowAt(els.rows, offset);
+  const row = blockAt(els.frames, offset);
   if (!row) return;
   row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1200);
 }
@@ -334,6 +336,5 @@ function toast(text, withUndo = false) {
 
 function grow(ta) { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight + 2}px`; }
 function clip(s, n) { const t = s.replace(/\s+/g, ' '); return t.length > n ? `${t.slice(0, n - 1)}…` : t; }
-function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 boot();

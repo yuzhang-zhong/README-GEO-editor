@@ -10,6 +10,7 @@
   --sel: rgba(168, 64, 44, 0.12);
   --serif: "Iowan Old Style", "Charter", "Source Serif 4", "Source Serif Pro", Georgia, "Noto Serif", serif;
   --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --gh-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
   --mono: "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
 @media (prefers-color-scheme: dark) {
@@ -33,8 +34,7 @@ code { font-family: var(--mono); font-size: 0.86em; }
   position: sticky; top: 0; z-index: 5;
   display: flex; align-items: center; gap: 22px;
   height: 48px; padding: 0 28px;
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
-  backdrop-filter: blur(6px);
+  background: var(--paper);
   border-bottom: 1px solid var(--rule);
   font-size: 13px; color: var(--ink-2);
 }
@@ -55,41 +55,58 @@ code { font-family: var(--mono); font-size: 0.86em; }
   background-position: right 4px top 55%, right 0 top 55%; background-size: 4px 4px; background-repeat: no-repeat;
 }
 
-/* The document. */
-.doc { max-width: 1320px; margin: 0 auto; padding: 0 28px 30vh; }
-.cols, .row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 56px; }
-.cols { position: sticky; top: 48px; z-index: 3; background: var(--paper); padding: 18px 0 10px; }
-.col-label { font-size: 12px; letter-spacing: 0.04em; color: var(--ink-3); }
-.col-label b { font-weight: 600; color: var(--ink-2); }
-.doc.inline, .doc.clean { max-width: 760px; }
-.doc.inline .cols, .doc.clean .cols, .doc.inline .row, .doc.clean .row { grid-template-columns: 1fr; }
-.doc.inline .col-label:first-child, .doc.clean .col-label:first-child { display: none; }
-
-.cell { position: relative; font: 17px/1.62 var(--serif); color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
-.cell.left { color: var(--ink-2); }
-.row.changed .cell.right::before, .row.added .cell.right::before, .row.removed .cell.right::before {
-  content: ""; position: absolute; left: -16px; top: 0.35em; bottom: 0.35em; width: 2px; background: var(--red); opacity: 0.55;
+/* The document: the README as GitHub shows it on a repository page. */
+.doc { margin: 0 auto; padding: 28px 28px 30vh; }
+.frames { display: flex; gap: 24px; justify-content: center; align-items: flex-start; }
+.frame {
+  --frame-border: #d1d9e0;
+  flex: 0 1 896px; width: 896px; min-width: 0;
+  background: #fff; border: 1px solid var(--frame-border); border-radius: 6px;
 }
-.row.flash .cell.right::before { opacity: 1; }
-.cell .line { min-height: 1.62em; white-space: pre-wrap; }
-.blank { height: 0.9em; }
-.h1 { font-size: 1.9em; line-height: 1.25; font-weight: 600; margin: 0.6em 0 0.2em; letter-spacing: -0.01em; }
-.h2 { font-size: 1.35em; line-height: 1.3; font-weight: 600; margin: 0.9em 0 0.1em; }
-.h3, .h4, .h5, .h6 { font-size: 1.08em; font-weight: 600; margin: 0.6em 0 0; }
-.mk { color: var(--ink-3); font-weight: 400; }
-.li { padding-left: 1.3em; text-indent: -1.3em; }
-.quote-line { padding-left: 1em; border-left: 2px solid var(--rule); color: var(--ink-2); }
-.code, .fence, .table { font: 13.5px/1.6 var(--mono); }
-.code { background: var(--sheet); padding: 0 12px; }
-.fence { color: var(--ink-3); background: var(--sheet); padding: 0 12px; }
-.table { color: var(--ink-2); white-space: pre; overflow-x: auto; }
-.hr { color: var(--ink-3); }
-.html { font: 13.5px/1.6 var(--mono); color: var(--ink-3); }
+.frame-head {
+  position: sticky; top: 48px; z-index: 2;
+  display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px;
+  font: 600 14px/1 var(--gh-sans);
+  color: #1f2328; background: #fff; border-bottom: 1px solid var(--frame-border); border-radius: 6px 6px 0 0;
+}
+.frame-head svg { color: #59636e; }
+.frame-label { margin-left: auto; font-weight: 400; font-size: 12px; color: #59636e; }
+.frames.split .frame-head { top: calc(48px / var(--z, 1)); }
+.frame-body { padding: 32px; }
 
-del, ins { text-decoration: none; }
-.left del, .inline-line del { color: var(--red); text-decoration: line-through; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, var(--red) 70%, transparent); }
-.left del { color: var(--ink-2); }
-ins { background: var(--hl); border-radius: 2px; box-shadow: 0 0 0 1px var(--hl); }
+/* Each Markdown block is its own box, so the gaps GitHub gets from collapsed margins are put back here. */
+.blk { position: relative; display: flow-root; padding-bottom: 16px; overflow-wrap: break-word; }
+.blk.markdown-body { background: transparent; }
+.blk.gap-top { padding-top: 8px; }
+.blk.gap-bottom { padding-bottom: 24px; }
+.frame-body > :first-child { padding-top: 0; }
+.frame-body > .blk:last-child { padding-bottom: 0; }
+
+/* Changes: a red rule in the margin, struck deletions, highlighted insertions. */
+.blk.changed::before, .blk.added::before, .blk.removed::before {
+  content: ""; display: block; position: absolute; left: -17px; top: 2px; bottom: 18px; width: 2px; background: var(--red); opacity: 0.55;
+}
+.frame-body > .blk:last-child::before { bottom: 2px; }
+.blk.empty.removed::before, .blk.empty.added::before { bottom: auto; height: 1.2em; }
+.blk.flash::before { opacity: 1; }
+.frame.left .blk.empty::before { display: none; }
+.frame del, .note .preview del { color: var(--red); text-decoration: line-through; text-decoration-thickness: 1px; }
+.frame del.x-del { margin-inline: 0.1em 0.3em; }
+.frame ins { text-decoration: none; background: var(--hl); color: inherit; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.frame.right .blk.added > * { background: var(--hl); }
+.frame .blk.removed:not(.empty) { opacity: 0.55; text-decoration: line-through; text-decoration-color: var(--red); }
+.frame.left .blk.changed ins, .frame.left .blk.added ins { background: none; }
+
+/* A comment sits under the block it is about, like a review comment on GitHub. */
+.note-holder { padding: 0 0 20px; }
+.frames.split .note-holder .note { font-size: calc(14px / var(--z, 1)); }
+.frames.split .note-holder .note textarea, .frames.split .note-holder .note .preview { font-size: calc(15px / var(--z, 1)); }
+
+@media (prefers-color-scheme: dark) {
+  .frame { --frame-border: #3d444d; background: #0d1117; }
+  .frame-head { background: #0d1117; color: #f0f6fc; }
+  .frame-head svg, .frame-label { color: #9198a1; }
+}
 
 /* Comment button, next to the selection. */
 .comment-btn {
@@ -101,20 +118,20 @@ ins { background: var(--hl); border-radius: 2px; box-shadow: 0 0 0 1px var(--hl)
 
 /* A comment sits in the text, under the line it is about. */
 .note { margin: 10px 0 18px; padding: 2px 0 2px 16px; border-left: 2px solid var(--ink); font: 14px/1.5 var(--sans); }
-.note .quote { margin: 0 0 8px; font: italic 15px/1.55 var(--serif); color: var(--ink-2); }
+.note .quote { margin: 0 0 8px; font: 15px/1.5 var(--gh-sans); color: var(--ink-3); }
 .note textarea {
   display: block; width: 100%; resize: none; overflow: hidden;
   font: 15px/1.55 var(--sans); color: var(--ink);
   background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px; padding: 8px 10px;
 }
 .note textarea:focus { outline: none; border-color: var(--ink-3); }
-.note textarea.suggestion { font: 17px/1.62 var(--serif); }
+.note textarea.suggestion { font: 16px/1.5 var(--gh-sans); }
 .note .actions { display: flex; align-items: center; gap: 16px; margin-top: 10px; font-size: 13px; }
 .note .who { margin-left: auto; color: var(--ink-3); font-size: 12px; }
 .primary { background: var(--ink); color: var(--paper); font-weight: 600; font-size: 13px; padding: 6px 12px; border-radius: 4px; }
 .primary:disabled { opacity: 0.4; cursor: default; }
 .note .asked { margin: 0 0 10px; color: var(--ink-2); }
-.note .preview { margin: 0 0 8px; font: 15px/1.55 var(--serif); color: var(--ink-2); }
+.note .preview { margin: 0 0 8px; font: 15px/1.5 var(--gh-sans); color: var(--ink-2); }
 .note .preview del { color: var(--red); text-decoration: line-through; }
 .note .why { margin: 8px 0 0; font-size: 13px; color: var(--ink-3); }
 .note .error { margin: 8px 0 0; font-size: 13px; color: var(--red); white-space: pre-wrap; }
@@ -143,28 +160,24 @@ ins { background: var(--hl); border-radius: 2px; box-shadow: 0 0 0 1px var(--hl)
 /* Narrow: a sidebar or a phone. One column, one view at a time. */
 @media (max-width: 900px) {
   .bar { gap: 14px; padding: 0 16px; flex-wrap: nowrap; }
-  .doc { padding: 0 18px 30vh; }
+  .doc { padding: 16px 0 30vh; }
+  .frame { border-radius: 0; border-inline: 0; }
+  .frame-head { border-radius: 0; }
+  .frame-body { padding: 16px; }
+  .blk.changed::before, .blk.added::before, .blk.removed::before { left: -11px; }
   .doc-name { max-width: 30vw; }
   .views button[data-view="split"] { display: none; }
   .engine { font-size: 0; gap: 0; }
   .engine select { font-size: 13px; max-width: 34vw; text-overflow: ellipsis; }
-  .cols { top: 48px; }
-  .cell { font-size: 16px; }
   #nextChange { display: none; }
 }
 @media (max-width: 520px) {
   .doc-name { display: none; }
 }
 
-/* Diff marks read as one stroke, not word confetti. */
-ins { box-shadow: none; border-radius: 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; padding: 0.05em 0; }
-del + ins { margin-left: 0.3em; }
-.row.added .cell.right:has(.blank)::before, .row.removed .cell.right:has(.blank)::before { display: none; }
-.row.removed .cell.right:empty::before { top: 0.6em; bottom: auto; height: 0.6em; }
-.inline-line del, .note .preview del { margin-right: 0.25em; }
-del + ins { margin-left: 0; }
 .note .asked-again { margin: 0 0 6px; font-size: 12px; color: var(--ink-3); }
 .note .actions { flex-wrap: wrap; row-gap: 8px; }
 .note .actions button { white-space: nowrap; }
 .note .who { white-space: nowrap; }
-.inline-line del, .note .preview del { margin-inline: 0.12em 0.25em; }
+.note .preview del { margin-inline: 0.12em 0.25em; }
+.note .preview ins { background: var(--hl); text-decoration: none; }

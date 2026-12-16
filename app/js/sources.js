@@ -5,6 +5,15 @@ export const WORK_BRANCH = 'readme-geo';
 export const SUGGESTION_BRANCH = 'readme-geo-suggestions';
 export const WORKFLOW = 'readme-geo-suggest.yml';
 
+const ABSOLUTE = /^([a-z][a-z0-9+.-]*:|\/\/)/i;
+
+/** A path relative to the README's folder, resolved like GitHub does ("./a.png", "../docs/b.md", "/c.svg"). */
+export function repoPath(url, file) {
+  const dir = file.includes('/') ? file.replace(/[^/]*$/, '') : '';
+  const u = new URL(url, `https://x/${dir}`);
+  return decodeURIComponent(u.pathname.slice(1)) + u.search + u.hash;
+}
+
 const splice = (text, { start, end, expected, replacement }) => {
   if (text.slice(start, end) !== expected) {
     throw new Error('The README changed since you selected this text. Select it again.');
@@ -35,6 +44,7 @@ export class DemoSource {
     return this.state();
   }
   async undo() { this.current = this.history.pop(); return this.state(); }
+  resolve(url) { return ABSOLUTE.test(url) ? url : `demo/${repoPath(url, '')}`; }
 }
 
 /** A README on this computer, served by `npx readme-geo-editor README.md`. */
@@ -53,6 +63,7 @@ export class LocalSource {
   load() { return this.call('/api/file'); }
   apply(edit) { return this.call('/api/apply', edit); }
   undo() { return this.call('/api/undo', {}); }
+  resolve(url) { return ABSOLUTE.test(url) ? url : `${this.base}/api/asset?path=${encodeURIComponent(repoPath(url, ''))}`; }
 }
 
 /**
@@ -86,6 +97,7 @@ export class GitHubSource {
     if (!this.defaultBranch) {
       const { data } = await this.gh('');
       this.defaultBranch = data.default_branch;
+      this.private = data.private;
       this.originalLabel = this.defaultBranch;
     }
     const { data: readme } = await this.gh(`/readme?ref=${encodeURIComponent(this.defaultBranch)}`);
@@ -99,6 +111,29 @@ export class GitHubSource {
   }
 
   state() { return { original: this.original, current: this.current, canUndo: this.history().length > 0 }; }
+
+  /** Images and links in the README, as they resolve on github.com. */
+  resolve(url, side, link) {
+    if (ABSOLUTE.test(url)) return url;
+    const ref = side === 'revised' && this.branchExists ? WORK_BRANCH : this.defaultBranch;
+    const path = repoPath(url, this.path);
+    return link ? `https://github.com/${this.repo}/blob/${ref}/${path}` : `https://raw.githubusercontent.com/${this.repo}/${ref}/${path}`;
+  }
+
+  /** Images in a private repository need the token, so fetch them through the API. */
+  async privateImage(src) {
+    const prefix = `https://raw.githubusercontent.com/${this.repo}/`;
+    if (!this.private || !src.startsWith(prefix)) return null;
+    this.images ??= new Map();
+    if (!this.images.has(src)) {
+      const [ref, ...rest] = src.slice(prefix.length).split('/');
+      this.images.set(src, fetch(`https://api.github.com/repos/${this.repo}/contents/${rest.join('/')}?ref=${ref}`, {
+        headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/vnd.github.raw+json' },
+      }).then((r) => (r.ok ? r.blob() : null)).then((b) => (b ? URL.createObjectURL(b) : null)).catch(() => null));
+    }
+    return this.images.get(src);
+  }
+
   history() { try { return JSON.parse(localStorage.getItem(this.historyKey)) || []; } catch { return []; } }
   saveHistory(h) { localStorage.setItem(this.historyKey, JSON.stringify(h.slice(-30))); }
 

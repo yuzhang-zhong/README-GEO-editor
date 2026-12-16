@@ -6,6 +6,7 @@
 <title>README GEO editor</title>
 <meta name="description" content="Review SEO/GEO rewrites of a GitHub README against the original, ask Claude Code, Codex or Copilot about any sentence, and apply only what you accept.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23f6f3ec'/%3E%3Cpath d='M9 22V10h7a4 4 0 0 1 0 8h-7' fill='none' stroke='%231c1a17' stroke-width='2.4'/%3E%3Cpath d='M17 18l6 4' stroke='%23b4432f' stroke-width='2.4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="vendor/github-markdown.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -23,9 +24,8 @@
   <a class="link" id="pr" target="_blank" rel="noopener" hidden>Pull request</a>
 </header>
 
-<main id="doc" class="doc split" hidden>
-  <div class="cols"><div class="col-label" id="leftLabel"></div><div class="col-label" id="rightLabel"></div></div>
-  <div id="rows"></div>
+<main id="doc" class="doc inline" hidden>
+  <div id="frames" class="frames"></div>
 </main>
 
 <button class="comment-btn" id="commentBtn" hidden>Comment</button>

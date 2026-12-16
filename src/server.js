@@ -1,12 +1,16 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extname, join, normalize, dirname } from 'node:path';
+import { extname, join, normalize, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listBackends, suggest } from './backends/index.js';
 import { httpError } from './local-file.js';
 
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'app');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif',
+};
 export const DEFAULT_ORIGINS = ['https://yuzhang-zhong.github.io'];
 
 /**
@@ -34,6 +38,10 @@ export function createBridge({ file = null, env = process.env, origins = DEFAULT
 
     try {
       if (url.pathname === '/api/health') return send(res, 200, { ok: true, file: !!file, backends: listBackends(env) });
+      if (url.pathname === '/api/asset' && req.method === 'GET') {
+        if (!file) throw httpError(404, 'No file opened.');
+        return await serveAsset(dirname(file.path), url.searchParams.get('path') || '', res);
+      }
       if (url.pathname === '/api/file' && req.method === 'GET') {
         if (!file) throw httpError(404, 'No file opened. Start with: npx readme-geo-editor README.md');
         return send(res, 200, file.state());
@@ -66,6 +74,22 @@ async function serveStatic(pathname, res) {
   try {
     const body = await readFile(path);
     res.writeHead(200, { 'Content-Type': TYPES[extname(path)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    res.end(body);
+  } catch {
+    throw httpError(404, 'Not found.');
+  }
+}
+
+/** Images next to the README, so the rendered view shows them. Nothing outside its folder. */
+async function serveAsset(root, rel, res) {
+  const path = join(root, normalize(rel).replace(/^([/\\])+/, ''));
+  if (!path.startsWith(root + sep) || !/^image\//.test(TYPES[extname(path).toLowerCase()] || '')) throw httpError(404, 'Not found.');
+  try {
+    const body = await readFile(path);
+    res.writeHead(200, {
+      'Content-Type': TYPES[extname(path).toLowerCase()], 'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'X-Content-Type-Options': 'nosniff',
+    });
     res.end(body);
   } catch {
     throw httpError(404, 'Not found.');

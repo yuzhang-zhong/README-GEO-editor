@@ -2,7 +2,7 @@
 
 Review an SEO/GEO rewrite of a GitHub README next to the original, ask Claude Code, Codex or GitHub Copilot to fix any sentence you select, and commit only what you accept.
 
-![Original and revised README side by side, with a comment and a suggestion under the selected sentence](docs/images/desktop.png)
+![The rewrite rendered as GitHub shows it, with the original's words struck through and a suggestion under the selected sentence](docs/images/desktop.png)
 
 **[Open the editor](https://yuzhang-zhong.github.io/README-GEO-editor/)** · [Try the demo](https://yuzhang-zhong.github.io/README-GEO-editor/#demo) · No install, no build step
 
@@ -12,12 +12,14 @@ Rewriting a README for search engines and AI answer engines (generative engine o
 
 ## How it works
 
-1. **Compare.** The left column is the README on your default branch. The right column is the rewrite on a `readme-geo` branch. Removed words are struck through, added words are highlighted. Press `J` to jump to the next change.
-2. **Comment.** Select any part of the rewrite, press **Comment**, and say what is wrong ("reads like an ad, keep 'Node.js' and 'no Redis'").
+1. **Compare.** The README is rendered the way GitHub shows it on the repository page: the same styles, the same 896px content width, headings, tables, code blocks, images and emoji. **Changes** shows the rewrite on a `readme-geo` branch with the original's removed words struck through and added words highlighted. **Side by side** puts the original on your default branch next to it, scaled down together so both keep GitHub's width and line breaks, with matching blocks lined up. Press `J` to jump to the next change.
+2. **Comment.** Select any part of the rendered rewrite, press **Comment**, and say what is wrong ("reads like an ad, keep 'Node.js' and 'no Redis'"). The selection is mapped back to the exact Markdown it came from, and the comment opens under that block, like a review comment on GitHub.
 3. **Review the suggestion.** The backend you picked answers with a replacement and one line on what it changed. You see the change as a diff and can edit the text before using it.
 4. **Apply.** Only **Apply** writes. Each apply is one commit on `readme-geo`, and **Undo** reverts the last one. When you are done, **Pull request** opens the comparison against your default branch.
 
-On a narrow window, such as a browser side panel, the editor shows one column with the changes marked inline.
+![Original and rewrite side by side, both at GitHub's README width](docs/images/side-by-side.png)
+
+On a narrow window, such as a browser side panel, the README is shown at the panel's width with the changes marked inline, as GitHub's mobile view would.
 
 <img src="docs/images/narrow.png" width="300" alt="The editor in a narrow side panel, showing changes inline and a suggestion">
 
@@ -92,6 +94,9 @@ Generative engine optimization: writing so that AI answer engines such as ChatGP
 **Does it change my default branch?**
 No. Edits go to `readme-geo`, and you merge them with a normal pull request.
 
+**Does it look exactly like GitHub?**
+Very close. It uses GitHub's own Markdown stylesheet and the same content width, and renders with a GFM parser. Code blocks are not syntax-coloured, and a few GitHub-only extras (alerts, math, Mermaid) show as plain Markdown.
+
 **Does it rewrite the whole README?**
 No. It changes only the text you select, and only when you press Apply.
 
@@ -101,7 +106,7 @@ No. It changes only the text you select, and only when you press Apply.
 npm test
 ```
 
-No dependencies. `app/` is the editor (plain ES modules, served as-is by GitHub Pages), `src/` is the bridge, the backends and the Actions step, and `action.yml` is the action the workflow template uses.
+No dependencies to install. `app/` is the editor (plain ES modules, served as-is by GitHub Pages), `src/` is the bridge, the backends and the Actions step, and `action.yml` is the action the workflow template uses. `app/vendor/` holds the three files the editor ships with: marked (Markdown), DOMPurify (sanitising) and github-markdown-css.
 
 ## License
 

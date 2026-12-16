@@ -129,7 +129,11 @@ export function lines(text) {
  *   left/right: { text, start, segs: [{ text, mark }] } or null
  */
 export function alignDocs(original, revised) {
-  const A = lines(original), B = lines(revised);
+  return alignUnits(lines(original), lines(revised));
+}
+
+/** Align two lists of `{ text, start }` units (lines or Markdown blocks) the same way. */
+export function alignUnits(A, B) {
   const ops = diffSeq(A.map((l) => l.text), B.map((l) => l.text));
   const rows = [];
   let dels = [], inss = [];

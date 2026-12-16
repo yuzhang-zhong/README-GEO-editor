@@ -4,6 +4,13 @@ In today's fast-paced development landscape, tidyq is a robust, lightweight job 
 
 **tidyq** is a persistent background job queue for Node.js. It runs scheduled tasks, retries failed jobs, and survives restarts, all without Redis.
 
+## Features
+
+- 🚀 **Blazing fast**: jobs are written to SQLite in a single transaction.
+- 🔁 **Automatic retries** with exponential backoff, out of the box.
+- ⏰ **Scheduled jobs** that run at a time you choose.
+- 💾 **Zero infrastructure**: no Redis, no Docker, no extra server.
+
 ## Install
 
 ```sh
@@ -25,6 +32,13 @@ Jobs survive restarts. Failed jobs retry three times with exponential backoff, s
 ## Why tidyq instead of BullMQ or Bee-Queue?
 
 BullMQ and Bee-Queue need a Redis server. tidyq keeps everything in one SQLite file, which makes it a good fit for side projects, CLIs, and small servers.
+
+| | tidyq | BullMQ | Bee-Queue |
+|---|---|---|---|
+| Storage | SQLite file | Redis | Redis |
+| Retries with backoff | Yes | Yes | Yes |
+| Scheduled jobs | Yes | Yes | No |
+| Extra server | None | Redis | Redis |
 
 ## FAQ
 
