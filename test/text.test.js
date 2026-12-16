@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { base64ToUtf8, contextFor, trimRange, utf8ToBase64 } from '../app/js/core/text.js';
+import { snapToWords, base64ToUtf8, contextFor, trimRange, utf8ToBase64 } from '../app/js/core/text.js';
 
 test('base64 round-trips UTF-8', () => {
   const s = 'README — 中文 ✓ emoji 🚀';
@@ -19,4 +19,12 @@ test('contextFor finds title, heading path and paragraph', () => {
   assert.equal(ctx.title, 'tidyq');
   assert.equal(ctx.heading, 'tidyq › Usage');
   assert.equal(ctx.paragraph, 'Jobs survive restarts. Retries too.');
+});
+
+test('snapToWords widens a cut word and leaves Chinese alone', () => {
+  const t = 'In a fast-paced development landscape.';
+  const i = t.indexOf('development');
+  assert.deepEqual(snapToWords(t, i + 2, i + 7), [i, i + 'development'.length]);
+  assert.equal(t.slice(...snapToWords(t, 0, 7)), 'In a fast-paced');
+  assert.deepEqual(snapToWords('这是一个很长的句子', 2, 4), [2, 4]);
 });

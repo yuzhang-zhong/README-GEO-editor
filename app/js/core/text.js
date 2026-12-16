@@ -21,6 +21,18 @@ export function trimRange(text, start, end) {
   return [start, end];
 }
 
+// Letters of scripts that put spaces between words. Chinese and Japanese text is left as selected.
+const WORD = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}_'’-]/u;
+
+/** Widen a selection that starts or ends inside a word to the whole word. */
+export function snapToWords(text, start, end) {
+  [start, end] = trimRange(text, start, end);
+  if (end <= start) return [start, end];
+  while (start > 0 && WORD.test(text[start - 1]) && WORD.test(text[start])) start--;
+  while (end < text.length && WORD.test(text[end]) && WORD.test(text[end - 1])) end++;
+  return [start, end];
+}
+
 /** Context sent with a request: the lines around the selection and the heading path. */
 export function contextFor(text, start, end) {
   const before = text.slice(0, start);

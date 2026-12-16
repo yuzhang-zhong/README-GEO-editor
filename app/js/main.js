@@ -1,6 +1,6 @@
-import { alignUnits, changeCount, diffWords } from './core/diff.js';
+import { alignUnits, diffWords } from './core/diff.js';
 import { splitBlocks } from './core/blocks.js';
-import { contextFor, trimRange } from './core/text.js';
+import { contextFor, snapToWords } from './core/text.js';
 import { blockAt, caretOffset, cleanBlock, domRange, insertAfter, layout, renderDoc, renderInto, selectionRange, setCaret } from './view.js';
 import { blocks as toMarkdown, RICH, transport } from './core/edit.js';
 import { DemoSource, GitHubSource, LocalSource } from './sources.js';
@@ -80,7 +80,7 @@ function setMode(mode, save = true) {
   if (save) localStorage.setItem('rge.mode', mode);
   for (const b of els.views.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.view === mode));
   els.doc.className = `doc ${mode}`;
-  if (state.doc) { endEdit(); render(); }
+  if (state.doc) { if (state.edit) saveEdit(); else render(); }
 }
 els.views.addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.view; if (v) setMode(v); });
 NARROW.addEventListener('change', () => setMode(localStorage.getItem('rge.mode') || 'inline', false));
@@ -101,7 +101,7 @@ function render() {
   if (s.privateImage) {
     for (const img of els.frames.querySelectorAll('img')) s.privateImage(img.src).then((u) => { if (u) img.src = u; });
   }
-  const n = changeCount(state.rows);
+  const n = state.rows.filter((r) => r.kind !== 'same').length;
   els.next.textContent = n ? `${n} change${n > 1 ? 's' : ''}` : 'No changes yet';
   els.next.disabled = !n;
   els.undo.hidden = !canUndo;
@@ -158,7 +158,7 @@ els.commentBtn.addEventListener('click', () => {
 function openNote(start, end) {
   closeNote();
   const text = state.doc.current;
-  [start, end] = trimRange(text, start, end);
+  [start, end] = snapToWords(text, start, end);
   if (end <= start) return;
   const el = $('noteTpl').content.firstElementChild.cloneNode(true);
   const note = { start, end, expected: text.slice(start, end), el, stage: 'ask' };
@@ -265,7 +265,10 @@ function showPreview() {
 async function apply() {
   const note = state.note;
   if (!note || note.stage !== 'result') return;
-  const replacement = note.el.querySelector('.suggestion').value;
+  let replacement = note.el.querySelector('.suggestion').value;
+  // A rewrite that ends a sentence right before the file's own full stop would leave "..".
+  const after = state.doc.current[note.end];
+  if (after && /[.!?。！？]/.test(after) && replacement.trimEnd().endsWith(after)) replacement = replacement.trimEnd().slice(0, -1);
   const btn = note.el.querySelector('.apply');
   btn.disabled = true; btn.textContent = 'Applying…';
   try {
@@ -295,19 +298,34 @@ function showError(err) {
 // Click into any block of the revised README to edit it as it renders on GitHub.
 // Tables, code blocks and raw HTML open as Markdown. Save writes that one block back.
 
+// One click opens the block for editing. A double or triple click selects words to comment
+// on instead, so the edit waits a moment to see whether another click follows.
+let clickTimer;
 els.frames.addEventListener('click', (e) => {
+  clearTimeout(clickTimer);
   if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const blk = e.target.closest('.frame.right .frame-body > .blk[data-start]');
   if (!blk || blk === state.edit?.blk) return;
-  if (!window.getSelection().isCollapsed) return; // A drag selects text to comment on.
   e.preventDefault(); // Links open with Cmd or Ctrl-click.
-  if (state.edit) { if (!saveEdit()) return; }
-  if (state.note) {
-    const empty = state.note.stage === 'ask' && !state.note.el.querySelector('.ask').value.trim();
-    if (!empty) { toast('Apply or close the comment first.'); return; }
-    closeNote();
-  }
-  startEdit(blk, e.clientX, e.clientY);
+  if (e.detail > 1 || !window.getSelection().isCollapsed) return; // Selecting text to comment on.
+  const { clientX: x, clientY: y } = e;
+  clickTimer = setTimeout(async () => {
+    if (!window.getSelection().isCollapsed || !blk.isConnected) return;
+    if (state.note) {
+      const empty = state.note.stage === 'ask' && !state.note.el.querySelector('.ask').value.trim();
+      if (!empty) { toast('Apply or close the comment first.'); return; }
+      closeNote();
+    }
+    let start = Number(blk.dataset.start);
+    if (state.edit) {
+      const saved = await saveEdit();
+      if (!saved) return;
+      if (start >= saved.at) start += saved.delta;
+    }
+    // Saving re-renders the README, so find the block again by where it starts.
+    const target = blk.isConnected ? blk : els.frames.querySelector(`.frame.right .frame-body > .blk[data-start="${start}"]`);
+    if (target && !state.edit) startEdit(target, x, y);
+  }, 260);
 });
 
 function startEdit(blk, x, y) {
@@ -370,29 +388,30 @@ function currentMarkdown() {
   return transport(edit.before, toMarkdown(edit.blk), edit.base);
 }
 
-/** Returns false when the edit could not be closed (still saving). */
+/** Save the open edit. Resolves to the change in length, or null if it could not be saved. */
 function saveEdit() {
   const edit = state.edit;
-  if (!edit) return true;
-  if (edit.saving) return false;
+  if (!edit) return Promise.resolve({ at: Infinity, delta: 0 });
+  if (edit.saving) return edit.saving;
   const md = currentMarkdown().replace(/\s+$/, '').replace(/^\n+/, '');
-  if (md === edit.src) { cancelEdit(); return true; }
-  edit.saving = true;
+  if (md === edit.src) { cancelEdit(); return Promise.resolve({ at: Infinity, delta: 0 }); }
   const btn = edit.bar.querySelector('.save');
   btn.disabled = true; btn.textContent = 'Saving…';
-  state.source.apply({ start: edit.start, end: edit.end, expected: edit.src, replacement: md, note: 'Edit by hand' })
+  edit.saving = state.source.apply({ start: edit.start, end: edit.end, expected: edit.src, replacement: md, note: 'Edit by hand' })
     .then((doc) => {
       state.doc = doc;
       endEdit();
       render();
       flash(edit.start);
       toast(state.source.kind === 'github' ? `Committed to ${state.source.revisedLabel}.` : 'Saved.', true);
+      return { at: edit.end, delta: md.length - edit.src.length };
     })
     .catch((err) => {
-      edit.saving = false; btn.disabled = false; btn.textContent = 'Save';
+      edit.saving = null; btn.disabled = false; btn.textContent = 'Save';
       toast(err.message);
+      return null;
     });
-  return true;
+  return edit.saving;
 }
 
 function cancelEdit() {
@@ -429,8 +448,7 @@ els.undo.addEventListener('click', async () => {
 els.next.addEventListener('click', nextChange);
 function nextChange() {
   const sel = '.blk.changed, .blk.added, .blk.removed';
-  const changed = [...els.frames.querySelectorAll(`.frame.right .frame-body > :is(${sel})`)]
-    .filter((r) => !r.previousElementSibling?.matches(sel));
+  const changed = [...els.frames.querySelectorAll(`.frame.right .frame-body > :is(${sel})`)];
   if (!changed.length) return;
   const y = 120;
   const next = changed.find((r) => r.getBoundingClientRect().top > y + 4) || changed[0];

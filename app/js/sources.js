@@ -29,21 +29,31 @@ export class DemoSource {
   originalLabel = 'original';
   revisedLabel = 'GEO rewrite';
   history = [];
+  // Kept for this tab, so a reload does not lose what you changed.
+  static KEY = 'rge.demo';
   async load() {
     if (this.current == null) {
       const [o, r] = await Promise.all(['demo/original.md', 'demo/revised.md'].map((p) => fetch(p).then((x) => x.text())));
       this.original = o; this.current = r;
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(DemoSource.KEY) || 'null');
+        if (saved && saved.original === o) { this.current = saved.current; this.history = saved.history || []; }
+      } catch { /* Start fresh. */ }
     }
     return this.state();
+  }
+  save() {
+    try { sessionStorage.setItem(DemoSource.KEY, JSON.stringify({ original: this.original, current: this.current, history: this.history.slice(-50) })); } catch { /* Storage full or off. */ }
   }
   state() { return { original: this.original, current: this.current, canUndo: this.history.length > 0 }; }
   async apply(edit) {
     const after = splice(this.current, edit);
     this.history.push(this.current);
     this.current = after;
+    this.save();
     return this.state();
   }
-  async undo() { this.current = this.history.pop(); return this.state(); }
+  async undo() { this.current = this.history.pop(); this.save(); return this.state(); }
   resolve(url) { return ABSOLUTE.test(url) ? url : `demo/${repoPath(url, '')}`; }
 }
 

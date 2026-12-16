@@ -7,7 +7,7 @@
   --rule: #e3ded3;
   --red: #a8402c;
   --hl: rgba(214, 178, 82, 0.32);
-  --sel: rgba(168, 64, 44, 0.12);
+  --sel: rgba(9, 105, 218, 0.24);
   --serif: "Iowan Old Style", "Charter", "Source Serif 4", "Source Serif Pro", Georgia, "Noto Serif", serif;
   --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --gh-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
@@ -16,7 +16,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --paper: #171614; --sheet: #1c1b18; --ink: #e9e4da; --ink-2: #b2aa9d; --ink-3: #7b756b;
-    --rule: #2f2c27; --red: #e07a62; --hl: rgba(214, 178, 82, 0.22); --sel: rgba(224, 122, 98, 0.18);
+    --rule: #2f2c27; --red: #e07a62; --hl: rgba(214, 178, 82, 0.22); --sel: rgba(56, 139, 253, 0.36);
   }
 }
 * { box-sizing: border-box; }
@@ -103,6 +103,7 @@ code { font-family: var(--mono); font-size: 0.86em; }
 .blk.editing:focus-within, .blk.editing:focus { outline-color: #0969da; }
 .blk.editing[contenteditable="true"] { caret-color: currentColor; }
 .blk.editing::before { display: none; }
+.frame.right .blk.editing > * { background: none; }
 .blk .md-src {
   display: block; width: 100%; resize: none; overflow: hidden; margin: 0;
   font: 13.6px/1.5 ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
