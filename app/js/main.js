@@ -173,6 +173,7 @@ function openNote(start, end) {
   for (const ta of el.querySelectorAll('textarea')) {
     ta.addEventListener('input', () => grow(ta));
     ta.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ta.classList.contains('ask') ? ask() : apply(); }
       if (e.key === 'Escape') closeNote();
     });
@@ -328,6 +329,28 @@ els.frames.addEventListener('click', (e) => {
   }, 260);
 });
 
+// Clicking anywhere outside the open edit finishes it, so the page never feels stuck:
+// an unchanged block just closes, a changed one is saved. Text selected elsewhere stays
+// selected, so it can be commented on straight away.
+document.addEventListener('click', async (e) => {
+  const edit = state.edit;
+  if (!edit || edit.saving || e.button !== 0) return;
+  if (!e.target.isConnected || edit.blk.contains(e.target) || edit.bar.contains(e.target)) return;
+  if (e.target.closest('.bar, #commentBtn, #status')) return;
+  const sel = window.getSelection();
+  const onBlock = e.target.closest('.frame.right .frame-body > .blk[data-start]');
+  if (onBlock && sel.isCollapsed) return; // The frames handler opens that block instead.
+  const range = sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
+  const picked = range && !range.intersectsNode(edit.blk) ? selectionRange(els.frames) : null;
+  const saved = await saveEdit();
+  if (!saved || !picked) return;
+  const shift = (n) => (n >= saved.at ? n + saved.delta : n);
+  const r = domRange(els.frames, shift(picked.start), shift(picked.end));
+  if (!r) return;
+  sel.removeAllRanges(); sel.addRange(r);
+  updateCommentButton();
+});
+
 function startEdit(blk, x, y) {
   const at = caretOffset(blk, x, y);
   const src = blk._src;
@@ -457,6 +480,7 @@ function nextChange() {
 }
 
 document.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.keyCode === 229) return; // Keys that finish an IME word are not commands.
   if (state.edit) {
     if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
     else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveEdit(); }
