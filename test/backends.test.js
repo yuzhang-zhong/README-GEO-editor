@@ -73,3 +73,23 @@ test('mock backend strips filler', async () => {
   const r = await suggest({ selection: "In today's world, a robust queue that seamlessly runs jobs." }, { backend: 'mock' });
   assert.equal(r.suggestion, 'A queue that runs jobs.');
 });
+
+test('a model picked in the editor overrides the backend default for one request', async () => {
+  const { envFor } = await import('../src/backends/index.js');
+  const env = { PATH: '/bin', READMEGEO_CLAUDE_MODEL: 'a' };
+  assert.equal(envFor('claude-code', '', env), env);
+  assert.equal(envFor('claude-code', 'claude-sonnet-4-5', env).READMEGEO_CLAUDE_MODEL, 'claude-sonnet-4-5');
+  assert.equal(envFor('codex', 'gpt-5.1-codex', env).READMEGEO_CODEX_MODEL, 'gpt-5.1-codex');
+  assert.throws(() => envFor('claude-code', '--dangerously-skip-permissions', env), /not a model name/);
+  assert.throws(() => envFor('claude-code', 'a; rm -rf /', env), /not a model name/);
+  assert.throws(() => envFor('command', 'x', env), /does not take a model/);
+});
+
+test('the bridge lists install commands for missing CLIs', async () => {
+  const { listBackends } = await import('../src/backends/index.js');
+  const list = listBackends({ PATH: '' });
+  const claude = list.find((b) => b.id === 'claude-code');
+  assert.equal(claude.available, false);
+  assert.equal(claude.install, 'npm install -g @anthropic-ai/claude-code');
+  assert.equal(claude.model, true);
+});

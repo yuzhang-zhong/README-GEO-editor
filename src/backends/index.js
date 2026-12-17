@@ -12,7 +12,23 @@ export const backends = { 'claude-code': claudeCode, codex, copilot, command, mo
 export function listBackends(env = process.env) {
   return Object.values(backends)
     .filter((b) => b.id !== 'mock' || env.READMEGEO_MOCK === '1')
-    .map((b) => ({ id: b.id, label: b.label, available: b.available(env) }));
+    .map((b) => ({
+      id: b.id, label: b.label, available: b.available(env),
+      ...(b.npm && { install: `npm install -g ${b.npm}` }),
+      ...(b.modelEnv && { model: true, defaultModel: env[b.modelEnv] || '' }),
+    }));
+}
+
+// A model name goes on a command line, so it may only hold the characters model names use.
+const MODEL = /^[A-Za-z0-9][\w.:/-]{0,79}$/;
+
+/** `model` from the editor overrides the backend's READMEGEO_*_MODEL for one request. */
+export function envFor(backend, model, env = process.env) {
+  if (!model) return env;
+  const b = backends[backend];
+  if (!b?.modelEnv) throw Object.assign(new Error(`${b?.label || backend} does not take a model name.`), { status: 400 });
+  if (!MODEL.test(model)) throw Object.assign(new Error(`“${model}” is not a model name.`), { status: 400 });
+  return { ...env, [b.modelEnv]: model };
 }
 
 /** The whole contract: a request in, `{ suggestion, why, backend }` out. */

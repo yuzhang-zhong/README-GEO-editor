@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listBackends, suggest } from './backends/index.js';
+import { envFor, listBackends, suggest } from './backends/index.js';
 import { httpError } from './local-file.js';
 
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'app');
@@ -48,7 +48,7 @@ export function createBridge({ file = null, env = process.env, origins = DEFAULT
       }
       if (url.pathname === '/api/suggest' && req.method === 'POST') {
         const body = await json(req);
-        const result = await suggestFn(body, { backend: body.backend, env });
+        const result = await suggestFn(body, { backend: body.backend, env: envFor(body.backend, body.model, env) });
         return send(res, 200, result);
       }
       if (url.pathname === '/api/apply' && req.method === 'POST') {

@@ -10,6 +10,7 @@ export default {
   label: 'Codex',
   bin: (env) => env.READMEGEO_CODEX_BIN || 'codex',
   npm: '@openai/codex',
+  modelEnv: 'READMEGEO_CODEX_MODEL',
   auth: 'Signed-in `codex` locally; CODEX_API_KEY (an OpenAI API key) in Actions.',
   available(env = process.env) { return !!which(this.bin(env), env); },
   args(env, outFile) {

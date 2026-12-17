@@ -19,10 +19,11 @@
     <button data-view="clean">Revised</button>
   </nav>
   <span class="spacer"></span>
-  <label class="engine">Ask <select id="engine" aria-label="Who writes suggestions"></select></label>
+  <button class="engine-btn" id="engineBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings"><span class="k">Ask</span> <span id="engineName"></span></button>
   <button class="link" id="undo" hidden>Undo</button>
   <a class="link" id="pr" target="_blank" rel="noopener" hidden>Pull request</a>
 </header>
+<section class="settings" id="settings" role="dialog" aria-label="Who writes suggestions" hidden></section>
 
 <main id="doc" class="doc inline" hidden>
   <div id="frames" class="frames"></div>

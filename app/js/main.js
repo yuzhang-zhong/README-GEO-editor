@@ -5,15 +5,16 @@ import { blockAt, caretOffset, cleanBlock, domRange, insertAfter, layout, render
 import { blocks as toMarkdown, RICH, transport } from './core/edit.js';
 import { DemoSource, GitHubSource, LocalSource } from './sources.js';
 import { discoverEngines } from './engines.js';
+import { renderSettings } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
   bar: document.querySelector('.bar'), doc: $('doc'), frames: $('frames'), start: $('start'),
-  docName: $('docName'), next: $('nextChange'), views: $('views'), engine: $('engine'),
+  docName: $('docName'), next: $('nextChange'), views: $('views'), engineBtn: $('engineBtn'), engineName: $('engineName'), settings: $('settings'),
   undo: $('undo'), pr: $('pr'), commentBtn: $('commentBtn'), status: $('status'),
 };
 const NARROW = window.matchMedia('(max-width: 900px)');
-const state = { source: null, doc: null, rows: [], mode: 'inline', engines: [], note: null, edit: null };
+const state = { source: null, doc: null, rows: [], mode: 'inline', engines: [], bridgeInfo: null, engineId: null, note: null, edit: null };
 
 // ---- Start ----------------------------------------------------------------
 
@@ -68,8 +69,7 @@ async function open(source) {
   document.title = `${s.title} · README GEO editor`;
   setMode(localStorage.getItem('rge.mode') || 'inline', false);
   render();
-  state.engines = await discoverEngines(s, state.bridge);
-  fillEngines();
+  await findEngines();
 }
 
 // ---- Rendering ------------------------------------------------------------
@@ -110,24 +110,44 @@ function render() {
   if (state.note) placeNote();
 }
 
-function fillEngines() {
+// ---- Who writes suggestions ------------------------------------------------
+
+async function findEngines() {
+  const { engines, bridge } = await discoverEngines(state.source, state.bridge);
+  state.engines = engines; state.bridgeInfo = bridge;
   const saved = localStorage.getItem('rge.engine');
-  els.engine.replaceChildren();
-  const groups = new Map();
-  for (const e of state.engines) {
-    if (!groups.has(e.where)) {
-      const g = document.createElement('optgroup');
-      g.label = e.where === 'no AI' ? 'Demo' : `On ${e.where}`;
-      groups.set(e.where, g); els.engine.append(g);
-    }
-    groups.get(e.where).append(new Option(e.where === 'no AI' ? 'Demo (no AI)' : e.label, e.id));
-  }
-  const pick = state.engines.find((e) => e.id === saved) || state.engines.find((e) => e.id !== 'demo') || state.engines[0];
-  els.engine.value = pick.id;
+  const pick = engines.find((e) => e.id === saved) || engines.find((e) => e.id !== 'demo') || engines[0];
+  state.engineId = pick.id;
+  showEngine();
 }
-els.engine.addEventListener('change', () => localStorage.setItem('rge.engine', els.engine.value));
-const engine = () => state.engines.find((e) => e.id === els.engine.value);
+const engine = () => state.engines.find((e) => e.id === state.engineId);
 const engineName = (e) => (e.where === 'no AI' ? 'Demo, no AI' : `${e.label} on ${e.where}`);
+
+function showEngine() {
+  const e = engine();
+  els.engineName.textContent = e.where === 'no AI' ? 'Demo' : `${e.label} · ${e.where === 'this computer' ? 'this computer' : 'Actions'}`;
+  els.engineBtn.title = `Suggestions come from ${engineName(e)}. Click to change.`;
+  if (state.note) state.note.el.querySelectorAll('.who').forEach((w) => { w.textContent = engineName(e); });
+  if (!els.settings.hidden) drawSettings();
+}
+
+function drawSettings() {
+  renderSettings(els.settings, {
+    engines: state.engines, bridge: state.bridgeInfo, source: state.source, current: state.engineId,
+    onPick: (id) => { state.engineId = id; localStorage.setItem('rge.engine', id); showEngine(); },
+    onRecheck: () => findEngines(),
+  });
+}
+
+function toggleSettings(open = els.settings.hidden) {
+  els.settings.hidden = !open;
+  els.engineBtn.setAttribute('aria-expanded', String(open));
+  if (open) { drawSettings(); findEngines(); }
+}
+els.engineBtn.addEventListener('click', () => toggleSettings());
+document.addEventListener('pointerdown', (e) => {
+  if (!els.settings.hidden && !els.settings.contains(e.target) && !els.engineBtn.contains(e.target)) toggleSettings(false);
+});
 
 // ---- Selecting text -------------------------------------------------------
 
@@ -292,6 +312,11 @@ function showError(err) {
     box.append(' ', Object.assign(document.createElement('a'), { href: 'https://github.com/yuzhang-zhong/README-GEO-editor#run-suggestions-on-github-actions', target: '_blank', textContent: 'Add it in two minutes' }), '.');
   }
   if (err.url) box.append(' ', Object.assign(document.createElement('a'), { href: err.url, target: '_blank', textContent: 'See the run' }), '.');
+  if (err.settings) {
+    const b = Object.assign(document.createElement('button'), { className: 'link', textContent: 'Choose another in Settings' });
+    b.addEventListener('click', () => toggleSettings(true));
+    box.append(' ', b, '.');
+  }
   box.hidden = false;
 }
 
@@ -336,7 +361,7 @@ document.addEventListener('click', async (e) => {
   const edit = state.edit;
   if (!edit || edit.saving || e.button !== 0) return;
   if (!e.target.isConnected || edit.blk.contains(e.target) || edit.bar.contains(e.target)) return;
-  if (e.target.closest('.bar, #commentBtn, #status')) return;
+  if (e.target.closest('.bar, .settings, #commentBtn, #status')) return;
   const sel = window.getSelection();
   const onBlock = e.target.closest('.frame.right .frame-body > .blk[data-start]');
   if (onBlock && sel.isCollapsed) return; // The frames handler opens that block instead.
@@ -481,6 +506,10 @@ function nextChange() {
 
 document.addEventListener('keydown', (e) => {
   if (e.isComposing || e.keyCode === 229) return; // Keys that finish an IME word are not commands.
+  if (!els.settings.hidden) {
+    if (e.key === 'Escape') { e.preventDefault(); toggleSettings(false); els.engineBtn.focus(); }
+    return;
+  }
   if (state.edit) {
     if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
     else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveEdit(); }

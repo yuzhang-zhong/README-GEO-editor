@@ -6,6 +6,7 @@ export default {
   label: 'Claude Code',
   bin: (env) => env.READMEGEO_CLAUDE_BIN || 'claude',
   npm: '@anthropic-ai/claude-code',
+  modelEnv: 'READMEGEO_CLAUDE_MODEL',
   auth: 'Signed-in `claude` locally; ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in Actions.',
   available(env = process.env) { return !!which(this.bin(env), env); },
   args(env) {

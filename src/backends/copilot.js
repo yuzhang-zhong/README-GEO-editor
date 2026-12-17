@@ -6,6 +6,7 @@ export default {
   label: 'Copilot',
   bin: (env) => env.READMEGEO_COPILOT_BIN || 'copilot',
   npm: '@github/copilot',
+  modelEnv: 'READMEGEO_COPILOT_MODEL',
   auth: 'Signed-in `copilot` locally; COPILOT_GITHUB_TOKEN (a token with Copilot Requests) in Actions.',
   available(env = process.env) { return !!which(this.bin(env), env); },
   args(env, prompt) {

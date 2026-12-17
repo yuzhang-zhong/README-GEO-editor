@@ -198,7 +198,8 @@ export class GitHubSource {
         body: { ref: this.defaultBranch, inputs: { request_id: id, backend, payload: JSON.stringify(request) } },
       });
     } catch (e) {
-      if (e.status === 404) throw Object.assign(new Error(`This repository has no ${WORKFLOW} workflow yet.`), { setup: true });
+      if (e.status === 404) throw Object.assign(new Error(`This repository has no ${WORKFLOW} workflow yet.`), { setup: true, settings: true });
+      if (e.status === 403) throw Object.assign(new Error(`The token cannot start workflows on ${this.repo}. Give it Actions: read and write, or use a CLI on this computer.`), { setup: true, settings: true });
       throw e;
     }
     const started = Date.now();

@@ -8,26 +8,48 @@ const BACKENDS = [
   { id: 'copilot', label: 'Copilot' },
 ];
 export const BRIDGE = 'http://127.0.0.1:4317';
+export const BRIDGE_COMMAND = 'npx github:yuzhang-zhong/README-GEO-editor bridge';
+
+/** Where the bridge is: the page's own server when it served the editor, else the saved or default address. */
+export function bridgeAddress(served) {
+  if (served !== undefined) return served;
+  return localStorage.getItem('rge.bridge') || BRIDGE;
+}
+
+/** A model name picked in Settings for one engine, sent with each request. */
+export const modelFor = (id) => localStorage.getItem(`rge.model.${id}`) || '';
 
 async function bridgeHealth(base) {
   try {
-    const r = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(900) });
+    const r = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(1500) });
     return r.ok ? await r.json() : null;
   } catch { return null; }
 }
 
-export async function discoverEngines(source, bridgeBase) {
+/**
+ * Every engine this page can use right now, plus what the bridge on this computer reported,
+ * so Settings can show what is installed, what is missing and how to start it.
+ */
+export async function discoverEngines(source, served) {
   const engines = [];
-  const base = bridgeBase ?? BRIDGE;
+  const base = bridgeAddress(served);
   const health = await bridgeHealth(base);
-  for (const b of health?.backends || []) {
+  const bridge = { base, served: served !== undefined, connected: !!health, backends: health?.backends || [] };
+  for (const b of bridge.backends) {
     if (!b.available) continue;
     engines.push({
-      id: `bridge:${b.id}`, label: b.label, where: 'this computer',
+      id: `bridge:${b.id}`, label: b.label, where: 'this computer', backend: b,
       async ask(request, { signal }) {
-        const r = await fetch(`${base}/api/suggest`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...request, backend: b.id }) });
+        const model = modelFor(`bridge:${b.id}`);
+        let r;
+        try {
+          r = await fetch(`${base}/api/suggest`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...request, backend: b.id, ...(model && { model }) }) });
+        } catch (e) {
+          if (e.name === 'AbortError') throw e;
+          throw Object.assign(new Error(`Cannot reach the bridge at ${base}. Is it still running?`), { settings: true });
+        }
         const data = await r.json();
-        if (!r.ok) throw new Error(data.error || `The bridge answered ${r.status}.`);
+        if (!r.ok) throw Object.assign(new Error(data.error || `The bridge answered ${r.status}.`), { settings: true });
         return data;
       },
     });
@@ -41,7 +63,7 @@ export async function discoverEngines(source, bridgeBase) {
     }
   }
   engines.push({ id: 'demo', label: 'Demo', where: 'no AI', ask: demoAsk });
-  return engines;
+  return { engines, bridge };
 }
 
 // The demo engine only removes common filler, so the page works with nothing installed.
