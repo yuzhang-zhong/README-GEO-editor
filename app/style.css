@@ -144,10 +144,8 @@ code { font-family: var(--mono); font-size: 0.86em; }
 }
 .blk .md-src:focus { outline: none; }
 .edit-bar { display: flex; align-items: center; gap: 16px; margin: 4px 0 4px; font: 13px/1.5 var(--sans); }
-.edit-bar .where { margin-left: auto; color: var(--ink-3); font-size: 12px; }
 .frames.split .edit-bar { font-size: calc(13px / var(--z, 1)); }
 .frames.split .edit-bar .primary { font-size: calc(13px / var(--z, 1)); }
-.frames.split .edit-bar .where { font-size: calc(12px / var(--z, 1)); }
 
 /* A comment sits under the block it is about, like a review comment on GitHub. */
 .note-holder { padding: 0 0 20px; }
@@ -164,7 +162,6 @@ code { font-family: var(--mono); font-size: 0.86em; }
 /* A comment sits in the text, under the line it is about. */
 .note { margin: 10px 0 18px; padding: 2px 0 2px 16px; border-left: 2px solid var(--ink); font: 14px/1.5 var(--sans); }
 .note .quote { margin: 0 0 8px; font: 15px/1.5 var(--gh-sans); color: var(--ink-3); }
-.note .quote .gone { display: block; font: 12px/1.4 var(--sans); color: var(--ink-3); margin-bottom: 2px; }
 .note .quote del { color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--red); }
 .note textarea {
   display: block; width: 100%; resize: none; overflow: hidden;
@@ -180,7 +177,6 @@ code { font-family: var(--mono); font-size: 0.86em; }
 .note .asked { margin: 0 0 10px; color: var(--ink-2); }
 .note .preview { margin: 0 0 8px; font: 15px/1.5 var(--gh-sans); color: var(--ink-2); }
 .note .preview del { color: var(--red); text-decoration: line-through; }
-.note .why { margin: 8px 0 0; font-size: 13px; color: var(--ink-3); }
 .note .error { margin: 8px 0 0; font-size: 13px; color: var(--red); white-space: pre-wrap; }
 .note .error a { color: var(--red); }
 .progress { position: relative; height: 1px; background: var(--rule); overflow: hidden; }
@@ -223,10 +219,8 @@ code { font-family: var(--mono); font-size: 0.86em; }
   .doc-name { display: none; }
 }
 
-.note .asked-again { margin: 0 0 6px; font-size: 12px; color: var(--ink-3); }
 .note .actions { flex-wrap: wrap; row-gap: 8px; }
 .note .actions button { white-space: nowrap; }
-.note .who { white-space: nowrap; }
 .note .preview del { margin-inline: 0.12em 0.25em; }
 .note .preview ins { background: var(--hl); text-decoration: none; }
 
@@ -239,10 +233,20 @@ code { font-family: var(--mono); font-size: 0.86em; }
   font: 14px/1.5 var(--sans); color: var(--ink);
 }
 body.chat-open .doc { margin-right: var(--chat-w); }
-.chat-head { display: flex; align-items: center; height: 44px; padding: 0 20px; font-size: 13px; color: var(--ink-3); border-bottom: 1px solid var(--rule); }
-.chat-head .close { margin-left: auto; font-size: 13px; }
-.chat-log { flex: 1; overflow: auto; padding: 18px 20px 8px; }
-.chat-empty { margin: 0; color: var(--ink-3); font-size: 13px; }
+.doc { transition: margin-right .2s ease; }
+.chat { transform: translateX(100%); transition: transform .2s ease; }
+body.chat-open .chat { transform: none; }
+
+/* Things that appear, appear softly. */
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.note, .chat .msg, .edit-bar { animation: rise .16s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .doc, .chat { transition: none; }
+  .note, .chat .msg, .edit-bar { animation: none; }
+}
+.chat-top { display: flex; justify-content: flex-end; padding: 12px 20px 4px; }
+.chat .close { font-size: 13px; }
+.chat-log { flex: 1; overflow: auto; padding: 8px 20px 8px; scroll-behavior: smooth; }
 .chat .msg { margin: 0 0 18px; overflow-wrap: anywhere; }
 .chat .msg.me { padding-left: 12px; border-left: 2px solid var(--ink); color: var(--ink-2); white-space: pre-wrap; }
 .chat .msg p { margin: 0 0 10px; }
@@ -253,6 +257,8 @@ body.chat-open .doc { margin-right: var(--chat-w); }
 .chat .edit .preview { margin: 0 0 8px; font: 14px/1.55 var(--gh-sans); color: var(--ink-2); white-space: pre-wrap; }
 .chat .edit del { color: var(--red); text-decoration: line-through; margin-inline: 0.1em 0.25em; }
 .chat .edit ins { background: var(--hl); text-decoration: none; }
+.chat .edit .preview.clamp { max-height: 10.9em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.chat .edit .more { display: block; margin: -4px 0 8px; font-size: 13px; }
 .chat .edit.done .preview, .chat .edit.stale .preview { opacity: 0.55; }
 .chat .actions { display: flex; align-items: center; gap: 16px; font-size: 13px; }
 .chat .actions .state { color: var(--ink-3); }
@@ -265,11 +271,11 @@ body.chat-open .doc { margin-right: var(--chat-w); }
 }
 .chat-form textarea:focus { outline: none; border-color: var(--ink-3); }
 .chat-foot { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
-.chat-foot .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: 12px; text-align: left; }
 .chat-foot .primary { margin-left: auto; }
 @media (max-width: 1100px) { :root { --chat-w: 340px; } }
 @media (max-width: 900px) {
   .chat { width: 100%; border-left: 0; }
   body.chat-open .doc { margin-right: 0; }
-  .chat-head, .chat-log, .chat-form { padding-inline: 16px; }
+  .chat-log, .chat-form { padding-inline: 16px; }
+  .chat-top { padding-inline: 16px; }
 }

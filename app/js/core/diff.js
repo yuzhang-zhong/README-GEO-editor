@@ -185,3 +185,31 @@ export function changeCount(rows) {
   }
   return n;
 }
+
+/** Paragraph-level blocks with offsets; a fenced code block stays one block. */
+export function paragraphs(text) {
+  const out = [];
+  const re = /(?:^|\n)(```[\s\S]*?\n```[^\n]*|(?:(?!```)[^\n]+(?:\n|$))+)/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const raw = m[1].replace(/\n+$/, '');
+    if (!raw.trim()) continue;
+    out.push({ text: raw, start: m.index + (m[0].length - m[1].length) });
+  }
+  return out;
+}
+
+/** Where the revised README differs from the original, as before/after pairs in reading order. */
+export function differences(original, revised) {
+  const rows = alignUnits(paragraphs(original), paragraphs(revised));
+  const out = [];
+  let cur = null, prev = '';
+  for (const r of rows) {
+    if (r.kind === 'same') { cur = null; prev = r.right.text; continue; }
+    if (!cur) out.push((cur = { before: [], after: [], prev }));
+    if (r.left) cur.before.push(r.left.text);
+    if (r.right) { cur.after.push(r.right.text); prev = r.right.text; }
+  }
+  // `prev` is the revised paragraph just above, where text the rewrite dropped would go back.
+  return out.map((d) => ({ before: d.before.join('\n\n'), after: d.after.join('\n\n'), prev: d.prev }));
+}

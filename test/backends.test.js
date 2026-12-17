@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, chmodSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildPrompt } from '../src/prompt.js';
+import { buildPrompt, differences } from '../src/prompt.js';
 import { parseSuggestion } from '../src/parse.js';
 import { listBackends, suggest } from '../src/backends/index.js';
 
@@ -123,4 +123,38 @@ test('mock backend answers restore and chat', async () => {
   assert.equal(c.edits.length, 1);
   assert.equal(c.edits[0].find, "In today's world, a robust queue.");
   assert.equal(c.edits[0].replace, 'A queue.');
+});
+
+test('chat prompt compares the original with the revision', () => {
+  const original = '# T\n\nA small queue.\n\n## Why\n\nRedis is overkill.\n\nMIT';
+  const document = '# T\n\nA robust queue.\n\nMIT';
+  const p = buildPrompt({ mode: 'chat', document, original, message: 'restore the Why section on the left' });
+  assert.match(p, /ORIGINAL is what the project's author wrote/);
+  assert.match(p, /What changed from ORIGINAL to REVISED/);
+  assert.ok(p.indexOf('ORIGINAL:\n"""\n# T\n\nA small queue.') > 0);
+  assert.ok(p.indexOf('REVISED:\n"""\n# T\n\nA robust queue.') > 0);
+  // Without an original, the prompt stays a single-README prompt.
+  assert.doesNotMatch(buildPrompt({ mode: 'chat', document, message: 'hi' }), /ORIGINAL/);
+});
+
+test('differences pairs each changed run and remembers where dropped text goes', () => {
+  const d = differences('# T\n\nA.\n\n## Why\n\nB.\n\nMIT', '# T\n\nA, rewritten.\n\nMIT');
+  assert.equal(d.length, 1);
+  assert.equal(d[0].before, 'A.\n\n## Why\n\nB.');
+  assert.equal(d[0].after, 'A, rewritten.');
+  const dropped = differences('# T\n\nA.\n\n## Why\n\nB.\n\nMIT', '# T\n\nA.\n\nMIT');
+  assert.deepEqual(dropped, [{ before: '## Why\n\nB.', after: '', prev: 'A.' }]);
+});
+
+test('a rewrite request carries the author\'s wording for that passage', () => {
+  const p = buildPrompt({ selection: 'A robust queue.', paragraph: 'A robust queue.', original: 'A small queue.', note: 'use the original' });
+  assert.match(p, /author's original version of this passage/);
+  assert.match(p, /Compare with the author's original/);
+  const added = buildPrompt({ selection: 'New line.', paragraph: 'New line.', original: '' });
+  assert.match(added, /original had no such passage/);
+});
+
+test('the mock answers chat about the revised README when an original is sent', async () => {
+  const r = await suggest({ mode: 'chat', document: '# q\n\ntidyq is a robust queue.', original: '# q\n\ntidyq is a queue.', message: 'tidy' }, { backend: 'mock' });
+  assert.equal(r.edits[0].find, 'tidyq is a robust queue.');
 });

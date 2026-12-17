@@ -13,7 +13,6 @@ export function createChat(panel, hooks) {
   const form = panel.querySelector('.chat-form');
   const input = form.querySelector('textarea');
   const send = form.querySelector('button[type="submit"]');
-  const who = panel.querySelector('.chat-foot .who');
   const history = [];
   let pending = null;
 
@@ -24,7 +23,6 @@ export function createChat(panel, hooks) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
   });
   form.addEventListener('submit', (e) => { e.preventDefault(); if (pending) pending.abort(); else ask(); });
-  who.addEventListener('click', () => hooks.settings());
 
   function scroll() { log.scrollTop = log.scrollHeight; }
 
@@ -32,16 +30,15 @@ export function createChat(panel, hooks) {
     const message = input.value.trim();
     if (!message) return;
     const engine = hooks.engine();
-    log.querySelector('.chat-empty')?.remove();
     log.append(el('div', { className: 'msg me' }, message));
     input.value = ''; grow();
     const wait = el('div', { className: 'msg wait' },
-      el('p', { textContent: `Waiting for ${engine.label}${engine.where === 'GitHub Actions' ? ' on GitHub Actions' : ''}…` }),
+      el('p', { textContent: `${engine.label}${engine.where === 'GitHub Actions' ? ' on GitHub Actions' : ''}…` }),
       el('div', { className: 'progress' }, el('span')));
     log.append(wait); scroll();
     pending = new AbortController();
     send.textContent = 'Stop';
-    const request = { mode: 'chat', document: hooks.doc(), message, history: history.slice(-8) };
+    const request = { mode: 'chat', document: hooks.doc(), original: hooks.original?.(), message, history: history.slice(-8) };
     try {
       const result = await engine.ask(request, { signal: pending.signal });
       wait.remove();
@@ -80,6 +77,17 @@ export function createChat(panel, hooks) {
       msg.append(el('div', { className: 'actions' }, all));
     }
     log.append(msg);
+    // A long before/after (a whole section put back) folds to a few lines until asked for.
+    requestAnimationFrame(() => {
+      for (const p of msg.querySelectorAll('.edit .preview')) {
+        if (p.scrollHeight < 200) continue;
+        p.classList.add('clamp');
+        const more = el('button', { className: 'link more', type: 'button', textContent: 'Show all' });
+        more.addEventListener('click', () => { const open = p.classList.toggle('clamp'); more.textContent = open ? 'Show all' : 'Show less'; });
+        p.after(more);
+      }
+      scroll();
+    });
   }
 
   /** Where an edit's passage is in the README now, or why it cannot be applied. */
@@ -140,8 +148,7 @@ export function createChat(panel, hooks) {
   }
 
   return {
-    /** Show which engine answers, so it is clear before sending. */
-    setEngine(engine) { who.textContent = hooks.engineName(engine); },
+    setEngine() {},
     focus() { input.focus({ preventScroll: true }); },
   };
 }

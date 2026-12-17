@@ -225,7 +225,8 @@ function frame(side, label) {
  * mode: 'split' (original next to revised), 'inline' (one README, track changes), 'clean' (revised only).
  */
 export function renderDoc(root, { rows, mode, links, labels, resolve }) {
-  const right = frame('right', mode === 'inline' ? `changes against ${labels.original}` : labels.revised);
+  // Labels only matter when two READMEs stand side by side.
+  const right = frame('right', mode === 'split' ? labels.revised : '');
   const left = mode === 'split' ? frame('left', labels.original) : null;
   const rb = right.querySelector('.frame-body'), lb = left?.querySelector('.frame-body');
   const resA = (u, link) => resolve(u, 'original', link), resB = (u, link) => resolve(u, 'revised', link);

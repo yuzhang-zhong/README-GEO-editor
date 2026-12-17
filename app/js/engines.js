@@ -1,6 +1,7 @@
 // Who writes the suggestion. Every engine has the same shape:
 //   { id, label, where, ask(request, { signal }) -> { suggestion, why } }
 import { sleep } from './sources.js';
+import { differences } from './core/diff.js';
 
 const BACKENDS = [
   { id: 'claude-code', label: 'Claude Code' },
@@ -85,16 +86,43 @@ function tidy(text) {
 }
 
 async function demoAsk(request, { signal }) {
-  await sleep(1400, signal);
+  await sleep(900, signal);
   if (request.mode === 'chat') return demoChat(request);
-  const { selection, removed } = request;
+  const { selection, removed, original, paragraph = '' } = request;
+  // Asked to go back to the author's wording for a whole block: the demo can do that much.
+  if (typeof original === 'string' && RESTORE.test(request.note || '') && selection.trim() === paragraph.trim()) {
+    return { suggestion: original, why: 'The author\'s original wording.' };
+  }
   if (removed) return { suggestion: [selection, removed].filter(Boolean).join(' '), why: 'Put the dropped text back as it was. The demo does not use AI.' };
   const out = tidy(selection);
   return { suggestion: out, why: out === selection ? 'The demo found no filler here. Pick Claude Code, Codex or Copilot for a real rewrite.' : 'Removed filler words. The demo does not use AI.' };
 }
 
+const RESTORE = /\b(restore|revert|original|left|put back|bring back|go back)\b|复原|恢复|还原|原版|原来|左边/i;
+const STOP = new Set(['the', 'and', 'restore', 'revert', 'original', 'left', 'side', 'back', 'put', 'bring', 'please', 'section', 'version', 'from', 'this', 'that', 'part']);
+
+/** The demo compares the two versions too: asked to restore, it offers the original wording back. */
+function demoRestore({ document, original, message }) {
+  let diffs = differences(original, document);
+  const words = (message.toLowerCase().match(/[a-z][a-z0-9-]{2,}/g) || []).filter((w) => !STOP.has(w));
+  const named = diffs.filter((d) => words.some((w) => `${d.before}\n${d.after}`.toLowerCase().includes(w)));
+  if (named.length) diffs = named;
+  const once = (s) => s && document.indexOf(s) >= 0 && document.indexOf(s) === document.lastIndexOf(s);
+  const edits = [];
+  for (const d of diffs) {
+    if (d.after && once(d.after)) edits.push({ find: d.after, replace: d.before });
+    else if (!d.after && once(d.prev)) edits.push({ find: d.prev, replace: `${d.prev}\n\n${d.before}` });
+  }
+  const n = edits.length;
+  const reply = n
+    ? `Compared with the original, ${n} passage${n > 1 ? 's' : ''} ${n > 1 ? 'differ' : 'differs'}${named.length ? ' where you pointed' : ''}. Each edit below puts the author's wording back.`
+    : 'The two versions match there, so there is nothing to restore.';
+  return { reply, edits: edits.slice(0, 12) };
+}
+
 // In chat the demo offers the same filler cleanup, one edit per paragraph.
-function demoChat({ document }) {
+function demoChat({ document, original, message = '' }) {
+  if (original && original !== document && RESTORE.test(message)) return demoRestore({ document, original, message });
   const edits = document.split(/\n{2,}/).filter((p) => !/^\s*(#|```|\||<|!\[|\[!)/.test(p))
     .map((p) => ({ find: p, replace: tidy(p) })).filter((e) => e.replace !== e.find.trim()).slice(0, 8);
   const reply = edits.length

@@ -53,10 +53,30 @@ $('openForm').addEventListener('submit', async (e) => {
 });
 window.addEventListener('hashchange', () => { if (state.source?.kind !== 'local') route(); });
 
+// Coming back to the tab picks up commits made elsewhere (another tab, a push from a terminal),
+// unless something is being written here right now.
+let lastLoad = 0;
+async function refresh() {
+  const s = state.source;
+  if (!s || s.kind === 'demo' || state.note || state.edit || Date.now() - lastLoad < 4000) return;
+  lastLoad = Date.now();
+  try {
+    const doc = await s.load();
+    if (state.source !== s || state.note || state.edit) return;
+    if (doc.current === state.doc.current && doc.original === state.doc.original) return;
+    state.doc = doc;
+    render();
+    toast('Updated to the latest version.');
+  } catch { /* Keep what is on screen; the next apply reports any real problem. */ }
+}
+window.addEventListener('focus', refresh);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+
 async function open(source) {
   try {
     const doc = await source.load();
     state.source = source; state.doc = doc;
+    lastLoad = Date.now();
   } catch (e) {
     showStart(source.repo);
     $('openError').textContent = e.message; $('openError').hidden = false;
@@ -129,7 +149,6 @@ function showEngine() {
   const e = engine();
   els.engineName.textContent = e.where === 'no AI' ? 'Demo' : `${e.label} · ${e.where === 'this computer' ? 'this computer' : 'Actions'}`;
   els.engineBtn.title = `Suggestions come from ${engineName(e)}. Click to change.`;
-  if (state.note) state.note.el.querySelectorAll('.who').forEach((w) => { w.textContent = engineName(e); });
   chat.setEngine(e);
   if (!els.settings.hidden) drawSettings();
 }
@@ -237,11 +256,9 @@ function openNote({ start, end, removed = '', insert = null, range = null }) {
   state.note = note;
   const q = (c) => el.querySelector(c);
   if (removed) {
-    q('.quote').replaceChildren(Object.assign(document.createElement('span'), { className: 'gone', textContent: 'Not in the revised README' }), ' ',
-      Object.assign(document.createElement('del'), { textContent: clip(removed, 220) }));
-    q('.ask').placeholder = 'What should happen to it? For example: bring it back, shorter.';
+    q('.quote').replaceChildren(Object.assign(document.createElement('del'), { textContent: clip(removed, 220) }));
+    q('.ask').placeholder = 'Bring it back, shorter…';
   } else q('.quote').textContent = clip(note.expected, 220);
-  el.querySelectorAll('.who').forEach((w) => { w.textContent = engineName(engine()); });
   el.querySelectorAll('.cancel').forEach((b) => b.addEventListener('click', closeNote));
   q('.ask-go').addEventListener('click', () => ask());
   q('.again').addEventListener('click', () => ask());
@@ -305,23 +322,19 @@ async function ask() {
   const askText = q('.ask').value.trim();
   note.ask = askText;
   q('.asked').textContent = askText || (note.removed ? DEFAULT_RESTORE : DEFAULT_ASK);
-  q('.waiting').textContent = `Waiting for ${e.label}${e.where === 'GitHub Actions' ? ' on GitHub Actions, usually under a minute' : ''}…`;
-  note.el.querySelectorAll('.who').forEach((w) => { w.textContent = engineName(e); });
+  q('.waiting').textContent = `${e.label}${e.where === 'GitHub Actions' ? ' on GitHub Actions' : ''}…`;
   stage('wait');
   note.controller = new AbortController();
   const request = { selection: note.expected, note: askText, ...contextFor(state.doc.current, note.start, note.end) };
   if (note.removed) request.removed = note.removed;
+  else { const orig = originalFor(note.start, note.end); if (orig !== undefined) request.original = orig; }
   if (note.insert === 'before') request.paragraph = '';
   try {
     const result = await e.ask(request, { signal: note.controller.signal });
     if (state.note !== note) return;
     stage('result');
-    q('.asked-again').textContent = askText ? `You asked: ${askText}` : '';
-    q('.asked-again').hidden = !askText;
     const ta = q('.suggestion');
     ta.value = result.suggestion;
-    q('.why').textContent = result.why || '';
-    q('.why').hidden = !result.why;
     showPreview();
     requestAnimationFrame(() => { grow(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
   } catch (err) {
@@ -329,6 +342,22 @@ async function ask() {
     stage('ask');
     showError(err);
   }
+}
+
+/**
+ * The author's wording for the revised passage start..end, so the answer can compare the two.
+ * undefined when that passage is unchanged; '' when the rewrite added it.
+ */
+function originalFor(start, end) {
+  const rows = state.rows;
+  const hits = rows.map((r, i) => (r.right && r.right.start < Math.max(end, start + 1) && r.right.start + r.right.text.length > start ? i : -1)).filter((i) => i >= 0);
+  if (!hits.length) return undefined;
+  let from = hits[0], to = hits[hits.length - 1];
+  if (rows.slice(from, to + 1).every((r) => r.kind === 'same')) return undefined;
+  // A rewritten block can show as removed + added rows, so take the whole run of changes around it.
+  while (from > 0 && rows[from - 1].kind !== 'same') from--;
+  while (to < rows.length - 1 && rows[to + 1].kind !== 'same') to++;
+  return rows.slice(from, to + 1).map((r) => r.left?.text).filter(Boolean).join('\n\n');
 }
 
 function showPreview() {
@@ -458,7 +487,6 @@ function startEdit(blk, x, y) {
   bar.querySelector('.save').addEventListener('click', () => saveEdit());
   bar.querySelector('.cancel').addEventListener('click', () => cancelEdit());
   bar.querySelector('.as-md').addEventListener('click', () => toggleMarkdown());
-  bar.querySelector('.where').textContent = state.source.kind === 'github' ? `Saves as a commit on ${state.source.revisedLabel}` : state.source.kind === 'demo' ? 'Saves in this demo' : `Saves to ${state.source.file}`;
   blk.classList.add('editing');
   edit.remove = insertAfter(els.frames, blk, bar);
   if (RICH.has(blk._unit.block.token.type)) richMode(at);
@@ -561,6 +589,7 @@ els.frames.addEventListener('input', () => { cancelAnimationFrame(layoutFrame); 
 
 const chat = createChat(els.chat, {
   doc: () => state.doc.current,
+  original: () => state.doc.original,
   engine,
   engineName,
   settings: () => toggleSettings(true),
@@ -589,8 +618,12 @@ const chat = createChat(els.chat, {
   unshow() { if (window.CSS?.highlights) CSS.highlights.delete('chat'); },
 });
 
-function toggleChat(open = els.chat.hidden) {
-  els.chat.hidden = !open;
+let chatTimer;
+function toggleChat(open = !document.body.classList.contains('chat-open')) {
+  // Slide in and out; the panel leaves the page only once it is out of view.
+  clearTimeout(chatTimer);
+  if (open) { els.chat.hidden = false; void els.chat.offsetWidth; }
+  else chatTimer = setTimeout(() => { els.chat.hidden = true; }, 200);
   document.body.classList.toggle('chat-open', open);
   els.chatBtn.setAttribute('aria-expanded', String(open));
   localStorage.setItem('rge.chat', open ? '1' : '');

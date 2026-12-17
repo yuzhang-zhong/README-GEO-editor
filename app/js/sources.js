@@ -192,6 +192,8 @@ export class GitHubSource {
 
   async requestSuggestion(backend, request, { signal, timeoutMs = 8 * 60_000 } = {}) {
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    // A workflow input holds at most 65,535 characters. Past that, send the README without the original.
+    if (JSON.stringify(request).length > 60000 && request.original) request = { ...request, original: undefined };
     try {
       await this.gh(`/actions/workflows/${WORKFLOW}/dispatches`, {
         method: 'POST', ok: [204],

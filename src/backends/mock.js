@@ -22,7 +22,7 @@ export default {
   available() { return true; },
   async complete(prompt) {
     const block = (label) => new RegExp(`${label}:\\n"""\\n([\\s\\S]*?)\\n"""`).exec(prompt)?.[1] ?? '';
-    if (prompt.includes('The editor talks to you about the whole README')) return mockChat(block('The README'));
+    if (prompt.includes('The editor talks to you about the whole README')) return mockChat(block('REVISED') || block('The README'));
     const sel = block('Selection'), removed = block('Dropped text from the earlier version');
     if (removed) return `<suggestion>${[sel, removed].filter(Boolean).join(' ')}</suggestion>\n<why>Put the dropped text back as it was.</why>`;
     return `<suggestion>${tidyText(sel)}</suggestion>\n<why>Removed filler words.</why>`;
