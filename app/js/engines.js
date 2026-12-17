@@ -76,12 +76,29 @@ const FILLER = [
   [/\s+—\s+/g, ', '],
   [/,? and (much|so much) more\b/gi, ''],
 ];
-async function demoAsk({ selection }, { signal }) {
-  await sleep(1400, signal);
-  let out = selection;
+function tidy(text) {
+  let out = text;
   for (const [re, to] of FILLER) out = out.replace(re, to);
   out = out.replace(/ {2,}/g, ' ').trim();
   // Keep a sentence start capitalised, but leave a mid-sentence selection in lower case.
-  if (/^\s*[A-Z]/.test(selection)) out = out.replace(/^[a-z]/, (c) => c.toUpperCase());
+  return /^\s*[A-Z]/.test(text) ? out.replace(/^[a-z]/, (c) => c.toUpperCase()) : out;
+}
+
+async function demoAsk(request, { signal }) {
+  await sleep(1400, signal);
+  if (request.mode === 'chat') return demoChat(request);
+  const { selection, removed } = request;
+  if (removed) return { suggestion: [selection, removed].filter(Boolean).join(' '), why: 'Put the dropped text back as it was. The demo does not use AI.' };
+  const out = tidy(selection);
   return { suggestion: out, why: out === selection ? 'The demo found no filler here. Pick Claude Code, Codex or Copilot for a real rewrite.' : 'Removed filler words. The demo does not use AI.' };
+}
+
+// In chat the demo offers the same filler cleanup, one edit per paragraph.
+function demoChat({ document }) {
+  const edits = document.split(/\n{2,}/).filter((p) => !/^\s*(#|```|\||<|!\[|\[!)/.test(p))
+    .map((p) => ({ find: p, replace: tidy(p) })).filter((e) => e.replace !== e.find.trim()).slice(0, 8);
+  const reply = edits.length
+    ? `The demo can only remove filler words, and found some in ${edits.length} place${edits.length > 1 ? 's' : ''}. Pick Claude Code, Codex or Copilot in Settings for real answers.`
+    : 'The demo can only remove filler words and found none. Pick Claude Code, Codex or Copilot in Settings for real answers.';
+  return { reply, edits };
 }

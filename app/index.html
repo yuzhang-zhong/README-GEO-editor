@@ -19,17 +19,28 @@
     <button data-view="clean">Revised</button>
   </nav>
   <span class="spacer"></span>
+  <button class="link chat-btn" id="chatBtn" aria-expanded="false" aria-controls="chat" title="Talk about the whole README">Chat</button>
   <button class="engine-btn" id="engineBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings"><span class="k">Ask</span> <span id="engineName"></span></button>
   <button class="link" id="undo" hidden>Undo</button>
   <a class="link" id="pr" target="_blank" rel="noopener" hidden>Pull request</a>
 </header>
 <section class="settings" id="settings" role="dialog" aria-label="Who writes suggestions" hidden></section>
 
+<aside class="chat" id="chat" aria-label="Chat about this README" hidden>
+  <header class="chat-head"><span>Chat about this README</span><button class="link close" type="button">Close</button></header>
+  <div class="chat-log" aria-live="polite">
+    <p class="chat-empty">Ask about the whole README, or say what to change. Edits come back as suggestions you apply one by one.<br><br>For example: “Does the opening say what this is in one sentence?” or “Make Quick start shorter.”</p>
+  </div>
+  <form class="chat-form">
+    <textarea rows="2" placeholder="Ask, or say what to change. Enter to send." aria-label="Message"></textarea>
+    <div class="chat-foot"><button class="who link" type="button" title="Change in Settings"></button><button class="primary" type="submit">Send</button></div>
+  </form>
+</aside>
+
 <main id="doc" class="doc inline" hidden>
   <div id="frames" class="frames"></div>
 </main>
 
-<button class="comment-btn" id="commentBtn" hidden>Comment</button>
 <p class="status" id="status" role="status" hidden></p>
 
 <section class="start" id="start" hidden>
@@ -49,7 +60,7 @@
   <div class="note">
     <p class="quote"></p>
     <div class="ask-part">
-      <textarea class="ask" rows="2" placeholder="What should change? For example: sounds like an ad, keep “Node.js”."></textarea>
+      <textarea class="ask" rows="2" placeholder="Ask about this, or say what should change. For example: sounds like an ad, keep “Node.js”."></textarea>
       <div class="actions"><button class="primary ask-go">Ask</button><button class="link cancel">Cancel</button><span class="who"></span></div>
     </div>
     <div class="wait-part" hidden>

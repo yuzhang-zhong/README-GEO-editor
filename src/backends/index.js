@@ -4,7 +4,7 @@ import copilot from './copilot.js';
 import command from './command.js';
 import mock from './mock.js';
 import { buildPrompt } from '../prompt.js';
-import { parseSuggestion } from '../parse.js';
+import { parseChat, parseSuggestion } from '../parse.js';
 
 export const backends = { 'claude-code': claudeCode, codex, copilot, command, mock };
 
@@ -31,10 +31,11 @@ export function envFor(backend, model, env = process.env) {
   return { ...env, [b.modelEnv]: model };
 }
 
-/** The whole contract: a request in, `{ suggestion, why, backend }` out. */
+/** The whole contract: a request in, `{ suggestion, why, backend }` out (`{ reply, edits, backend }` for chat). */
 export async function suggest(request, { backend = 'claude-code', env = process.env, timeoutMs } = {}) {
   const b = backends[backend];
   if (!b) throw new Error(`Unknown backend "${backend}". Use one of: ${Object.keys(backends).join(', ')}.`);
   const output = await b.complete(buildPrompt(request), { env, timeoutMs });
-  return { ...parseSuggestion(output), backend: b.id };
+  const parsed = request?.mode === 'chat' ? parseChat(output) : parseSuggestion(output);
+  return { ...parsed, backend: b.id };
 }

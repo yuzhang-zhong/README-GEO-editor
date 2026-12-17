@@ -153,7 +153,9 @@ function markInline(el, oldEl, row) {
     const point = domPoint(idx, at, true);
     if (!point) continue;
     const [node, off] = point;
-    const del = Object.assign(document.createElement('del'), { className: 'x-del', textContent: text });
+    // Real spaces around the dropped words, so a double-click picks them and not the next word.
+    const del = Object.assign(document.createElement('span'), { className: 'x-del' });
+    del.append(' ', Object.assign(document.createElement('del'), { textContent: text }), ' ');
     if (off === 0) node.before(del);
     else if (off >= node.data.length) node.after(del);
     else node.splitText(off).before(del);
@@ -314,6 +316,66 @@ export function selectionRange(root) {
   const end = pointToSource(root, range.endContainer, range.endOffset, true);
   if (start == null || end == null || end <= start) return null;
   return { start, end, rect: range.getBoundingClientRect() };
+}
+
+/**
+ * A selection that takes in text the revised README no longer has: words shown struck through,
+ * a block that was dropped, or anything in the original frame. Returns the rows it spans and
+ * the selected text, or null for an ordinary selection of the revised README.
+ */
+export function removedSelection(root) {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return null;
+  const a = hostOf(range.startContainer), b = hostOf(range.endContainer);
+  if (a.closest('.frame-head, .note-holder') || b.closest('.frame-head, .note-holder')) return null;
+  const old = (el) => el.closest('.frame.left, .x-del, .frame.right .blk.removed');
+  const touchesDel = [...root.querySelectorAll('.frame.right .x-del, .frame.right .blk.removed')].some((d) => range.intersectsNode(d));
+  if (!old(a) && !old(b) && !touchesDel) return null;
+  const rowOf = (el) => el.closest('.frame-body > [data-row]');
+  const ra = rowOf(a), rb = rowOf(b);
+  if (!ra || !rb || ra.dataset.row === 'note' || rb.dataset.row === 'note') return null;
+  // Both ends must be in the same frame.
+  if (ra.closest('.frame') !== rb.closest('.frame')) return null;
+  // In a changed block of the revised README, only the struck-through words are gone.
+  const inDropped = a.closest('.frame.left, .frame.right .blk.removed');
+  const parts = inDropped ? [range.toString()]
+    : [...root.querySelectorAll('.frame.right .x-del')].filter((d) => range.intersectsNode(d)).map((d) => {
+      const r = document.createRange();
+      r.selectNodeContents(d);
+      if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(range.startContainer, range.startOffset);
+      if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(range.endContainer, range.endOffset);
+      return r.toString();
+    });
+  const text = parts.join(' ').replace(/\s+/g, ' ').trim();
+  // Only the space next to dropped words: nothing to ask about, and not a revised selection either.
+  if (!text) return { empty: true };
+  return { from: Number(ra.dataset.row), to: Number(rb.dataset.row), text, side: ra.closest('.frame.left') ? 'left' : 'right', range: range.cloneRange() };
+}
+
+function renderedOffset(blk, container, offset) {
+  const idx = indexOf(blk);
+  const probe = document.createRange();
+  probe.setStart(container, offset);
+  for (const { node, start } of idx.nodes) {
+    if (node === container) return start + offset;
+    if (probe.comparePoint(node, 0) > 0) return start;
+  }
+  return idx.R.length;
+}
+
+/** Text picked in an unchanged block of the original frame, as the same words in the revised file. */
+export function mirrorRange(root, range) {
+  const la = hostOf(range.startContainer).closest('.frame.left .blk'), lb = hostOf(range.endContainer).closest('.frame.left .blk');
+  if (!la || la !== lb || !la.classList.contains('same')) return null;
+  const rb = root.querySelector(`.frame.right .frame-body > .blk[data-row="${la.dataset.row}"][data-start]`);
+  if (!rb) return null;
+  const x = renderedOffset(la, range.startContainer, range.startOffset), y = renderedOffset(la, range.endContainer, range.endOffset);
+  const px = domPoint(indexOf(rb), x, true), py = domPoint(indexOf(rb), y, false);
+  if (!px || !py) return null;
+  const start = pointToSource(root, px[0], px[1], false), end = pointToSource(root, py[0], py[1], true);
+  return start != null && end != null && end > start ? { start, end } : null;
 }
 
 function blockFor(root, offset, isEnd) {

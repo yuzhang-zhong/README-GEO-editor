@@ -13,10 +13,11 @@ Rewriting a README for search engines and AI answer engines (generative engine o
 ## How it works
 
 1. **Compare.** The README is rendered the way GitHub shows it on the repository page: the same styles, the same 896px content width, headings, tables, code blocks, images and emoji. **Changes** shows the rewrite on a `readme-geo` branch with the original's removed words struck through and added words highlighted. **Side by side** puts the original on your default branch next to it, scaled down together so both keep GitHub's width and line breaks, with matching blocks lined up. Press `J` to jump to the next change.
-2. **Comment.** Select any part of the rendered rewrite, press **Comment**, and say what is wrong ("reads like an ad, keep 'Node.js' and 'no Redis'"). The selection is mapped back to the exact Markdown it came from, and the comment opens under that block, like a review comment on GitHub.
+2. **Ask.** Select any part of the rendered rewrite and a box opens under it. Ask a question or say what is wrong ("reads like an ad, keep 'Node.js' and 'no Redis'") and press `Enter`. The selection is mapped back to the exact Markdown it came from, like a review comment on GitHub. You can also select what the rewrite dropped: struck-through words, a removed block, or any part of the original in **Side by side**. The backend then sees the dropped text and the place it came from, and usually proposes how to bring it back.
 3. **Review the suggestion.** The backend you picked answers with a replacement and one line on what it changed. You see the change as a diff and can edit the text before using it.
 4. **Or edit it yourself.** Click any block of the rewrite to edit it right there, as it is rendered. Bold, links and lists stay as they are written in the Markdown; only the words you change are replaced. Tables, code blocks and HTML open as Markdown, and **Markdown** switches any block between source and preview. `Ctrl/Cmd+Enter` saves, `Esc` cancels, and `Ctrl/Cmd`-click opens a link.
-5. **Apply.** Only **Apply** and **Save** write. Each apply is one commit on `readme-geo`, and **Undo** reverts the last one. When you are done, **Pull request** opens the comparison against your default branch.
+5. **Or talk about the whole README.** **Chat** opens a panel beside the README, never over it. Ask "does the opening say what this is?" or "make Quick start shorter", and the answer comes back with edits shown as small diffs. Apply them one by one or all at once, and hover one to see where it lands.
+6. **Apply.** Only **Apply** and **Save** write. Each apply is one commit on `readme-geo`, and **Undo** reverts the last one. When you are done, **Pull request** opens the comparison against your default branch.
 
 ![Original and rewrite side by side, both at GitHub's README width](docs/images/side-by-side.png)
 
@@ -35,7 +36,7 @@ The token is kept in your browser's local storage and sent only to `api.github.c
 
 ## Choose who writes suggestions
 
-The **Ask** menu lists every backend that can answer right now. All of them get the same prompt and return the same thing, so you can switch at any time.
+Click **Ask** in the top bar to open Settings. It lists Claude Code, Codex and Copilot on this computer (with the install command for any that is missing, and a field for the model), the same backends on GitHub Actions when a repository is open, and the demo. Comments and chat both use the one you pick, and you can switch at any time.
 
 | Backend | On GitHub Actions | On your computer |
 | --- | --- | --- |
@@ -62,7 +63,7 @@ Faster, and uses the CLIs you are already signed in to. Start the bridge and kee
 npx github:yuzhang-zhong/README-GEO-editor bridge
 ```
 
-It listens on `127.0.0.1:4317` and only answers the hosted editor and `localhost`. Your browser may ask once whether the page can reach this computer. If it blocks the connection, use the local mode below.
+It listens on `127.0.0.1:4317` and only answers the hosted editor and `localhost`. Settings shows whether it is connected; a different port goes in its **Address** field. Your browser may ask once whether the page can reach this computer. If it blocks the connection, use the local mode below.
 
 ### Any other CLI
 
@@ -78,7 +79,7 @@ Then open http://127.0.0.1:4317. The original is the file's last commit (or `--b
 
 ## What the backends are asked to do
 
-Rewrite only the selected text, following your comment, and:
+For a comment: rewrite only the selected text, following your comment (or bring back the dropped text you picked). For chat: answer, and propose edits as exact find-and-replace pairs that the editor checks against the README before showing them. Either way:
 
 - keep every fact, number, name, link and code identifier
 - keep or sharpen the words people search for: the project name, what it does, who it is for

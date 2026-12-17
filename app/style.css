@@ -28,6 +28,7 @@ a { color: inherit; }
 code { font-family: var(--mono); font-size: 0.86em; }
 ::selection { background: var(--sel); }
 ::highlight(pending) { background: var(--sel); }
+::highlight(chat) { background: var(--sel); }
 
 /* Top bar: one quiet line. */
 .bar {
@@ -123,7 +124,7 @@ code { font-family: var(--mono); font-size: 0.86em; }
 .blk.flash::before { opacity: 1; }
 .frame.left .blk.empty::before { display: none; }
 .frame del, .note .preview del { color: var(--red); text-decoration: line-through; text-decoration-thickness: 1px; }
-.frame del.x-del { margin-inline: 0.1em 0.3em; }
+
 .frame ins { text-decoration: none; background: var(--hl); color: inherit; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .frame.right .blk.added > * { background: var(--hl); }
 .frame .blk.removed:not(.empty) { opacity: 0.55; text-decoration: line-through; text-decoration-color: var(--red); }
@@ -160,16 +161,11 @@ code { font-family: var(--mono); font-size: 0.86em; }
 }
 
 /* Comment button, next to the selection. */
-.comment-btn {
-  position: absolute; z-index: 6;
-  font: 600 12px/1 var(--sans); color: var(--paper); background: var(--ink);
-  padding: 7px 10px; border-radius: 4px;
-  box-shadow: 0 1px 2px rgba(0,0,0,.12), 0 4px 14px rgba(0,0,0,.08);
-}
-
 /* A comment sits in the text, under the line it is about. */
 .note { margin: 10px 0 18px; padding: 2px 0 2px 16px; border-left: 2px solid var(--ink); font: 14px/1.5 var(--sans); }
 .note .quote { margin: 0 0 8px; font: 15px/1.5 var(--gh-sans); color: var(--ink-3); }
+.note .quote .gone { display: block; font: 12px/1.4 var(--sans); color: var(--ink-3); margin-bottom: 2px; }
+.note .quote del { color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--red); }
 .note textarea {
   display: block; width: 100%; resize: none; overflow: hidden;
   font: 15px/1.55 var(--sans); color: var(--ink);
@@ -233,3 +229,47 @@ code { font-family: var(--mono); font-size: 0.86em; }
 .note .who { white-space: nowrap; }
 .note .preview del { margin-inline: 0.12em 0.25em; }
 .note .preview ins { background: var(--hl); text-decoration: none; }
+
+/* Chat: a side panel next to the README. It takes its own column, so it never covers the text. */
+:root { --chat-w: 380px; }
+.chat-btn[aria-expanded="true"] { color: var(--ink); }
+.chat {
+  position: fixed; top: 48px; right: 0; bottom: 0; z-index: 4; width: var(--chat-w);
+  display: flex; flex-direction: column; background: var(--paper); border-left: 1px solid var(--rule);
+  font: 14px/1.5 var(--sans); color: var(--ink);
+}
+body.chat-open .doc { margin-right: var(--chat-w); }
+.chat-head { display: flex; align-items: center; height: 44px; padding: 0 20px; font-size: 13px; color: var(--ink-3); border-bottom: 1px solid var(--rule); }
+.chat-head .close { margin-left: auto; font-size: 13px; }
+.chat-log { flex: 1; overflow: auto; padding: 18px 20px 8px; }
+.chat-empty { margin: 0; color: var(--ink-3); font-size: 13px; }
+.chat .msg { margin: 0 0 18px; overflow-wrap: anywhere; }
+.chat .msg.me { padding-left: 12px; border-left: 2px solid var(--ink); color: var(--ink-2); white-space: pre-wrap; }
+.chat .msg p { margin: 0 0 10px; }
+.chat .msg.wait p, .chat .msg.note { color: var(--ink-3); font-size: 13px; }
+.chat .msg.error { color: var(--red); font-size: 13px; }
+.chat .msg.error .link { color: var(--red); text-decoration: underline; }
+.chat .edit { margin: 0 0 12px; padding: 10px 0 2px; border-top: 1px solid var(--rule); }
+.chat .edit .preview { margin: 0 0 8px; font: 14px/1.55 var(--gh-sans); color: var(--ink-2); white-space: pre-wrap; }
+.chat .edit del { color: var(--red); text-decoration: line-through; margin-inline: 0.1em 0.25em; }
+.chat .edit ins { background: var(--hl); text-decoration: none; }
+.chat .edit.done .preview, .chat .edit.stale .preview { opacity: 0.55; }
+.chat .actions { display: flex; align-items: center; gap: 16px; font-size: 13px; }
+.chat .actions .state { color: var(--ink-3); }
+.chat .problem { margin: 0 0 8px; font-size: 12.5px; color: var(--red); }
+.chat .actions .problem { margin: 0; }
+.chat-form { padding: 12px 20px 16px; border-top: 1px solid var(--rule); }
+.chat-form textarea {
+  display: block; width: 100%; resize: none; font: 14px/1.5 var(--sans); color: var(--ink);
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px; padding: 8px 10px;
+}
+.chat-form textarea:focus { outline: none; border-color: var(--ink-3); }
+.chat-foot { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.chat-foot .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: 12px; text-align: left; }
+.chat-foot .primary { margin-left: auto; }
+@media (max-width: 1100px) { :root { --chat-w: 340px; } }
+@media (max-width: 900px) {
+  .chat { width: 100%; border-left: 0; }
+  body.chat-open .doc { margin-right: 0; }
+  .chat-head, .chat-log, .chat-form { padding-inline: 16px; }
+}

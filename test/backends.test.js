@@ -93,3 +93,34 @@ test('the bridge lists install commands for missing CLIs', async () => {
   assert.equal(claude.install, 'npm install -g @anthropic-ai/claude-code');
   assert.equal(claude.model, true);
 });
+
+test('restore prompt carries the dropped text, and insert mode needs no selection', async () => {
+  const { buildPrompt } = await import('../src/prompt.js');
+  const p = buildPrompt({ selection: 'Fast queue.', removed: 'Backed by SQLite.', paragraph: 'Fast queue.' });
+  assert.ok(p.includes('Dropped text from the earlier version:\n"""\nBacked by SQLite.\n"""'));
+  assert.ok(p.includes('Bring this back where it fits'));
+  const ins = buildPrompt({ selection: '', removed: '## FAQ', paragraph: 'Last paragraph.' });
+  assert.ok(ins.includes('Insert after this paragraph'));
+  assert.ok(!ins.includes('Selection:'));
+  assert.throws(() => buildPrompt({ selection: '' }), /Nothing selected/);
+});
+
+test('chat prompt and parser', async () => {
+  const { buildPrompt } = await import('../src/prompt.js');
+  const { parseChat } = await import('../src/parse.js');
+  const p = buildPrompt({ mode: 'chat', document: '# x\n\nHi.', message: 'shorter', history: [{ role: 'user', text: 'hello' }] });
+  assert.ok(p.includes('Editor: hello') && p.includes('"""\nshorter\n"""') && p.includes('<edit><find>'));
+  const r = parseChat('ok\n<reply>Two edits.</reply>\n<edit><find>Hi.</find><replace>Hello.</replace></edit>\n<edit><find></find><replace>x</replace></edit>');
+  assert.deepEqual(r, { reply: 'Two edits.', edits: [{ find: 'Hi.', replace: 'Hello.' }] });
+  assert.deepEqual(parseChat('Just an answer.'), { reply: 'Just an answer.', edits: [] });
+  assert.throws(() => parseChat('  '), /nothing/);
+});
+
+test('mock backend answers restore and chat', async () => {
+  const r = await suggest({ selection: 'Fast queue.', removed: 'Backed by SQLite.' }, { backend: 'mock' });
+  assert.equal(r.suggestion, 'Fast queue. Backed by SQLite.');
+  const c = await suggest({ mode: 'chat', document: "# q\n\nIn today's world, a robust queue.\n\nPlain.", message: 'tidy' }, { backend: 'mock' });
+  assert.equal(c.edits.length, 1);
+  assert.equal(c.edits[0].find, "In today's world, a robust queue.");
+  assert.equal(c.edits[0].replace, 'A queue.');
+});

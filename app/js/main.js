@@ -1,17 +1,18 @@
 import { alignUnits, diffWords } from './core/diff.js';
 import { splitBlocks } from './core/blocks.js';
 import { contextFor, snapToWords } from './core/text.js';
-import { blockAt, caretOffset, cleanBlock, domRange, insertAfter, layout, renderDoc, renderInto, selectionRange, setCaret } from './view.js';
+import { blockAt, caretOffset, cleanBlock, domRange, insertAfter, layout, mirrorRange, removedSelection, renderDoc, renderInto, selectionRange, setCaret } from './view.js';
 import { blocks as toMarkdown, RICH, transport } from './core/edit.js';
 import { DemoSource, GitHubSource, LocalSource } from './sources.js';
 import { discoverEngines } from './engines.js';
 import { renderSettings } from './settings.js';
+import { createChat } from './chat.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
   bar: document.querySelector('.bar'), doc: $('doc'), frames: $('frames'), start: $('start'),
   docName: $('docName'), next: $('nextChange'), views: $('views'), engineBtn: $('engineBtn'), engineName: $('engineName'), settings: $('settings'),
-  undo: $('undo'), pr: $('pr'), commentBtn: $('commentBtn'), status: $('status'),
+  undo: $('undo'), pr: $('pr'), status: $('status'), chatBtn: $('chatBtn'), chat: $('chat'),
 };
 const NARROW = window.matchMedia('(max-width: 900px)');
 const state = { source: null, doc: null, rows: [], mode: 'inline', engines: [], bridgeInfo: null, engineId: null, note: null, edit: null };
@@ -69,6 +70,7 @@ async function open(source) {
   document.title = `${s.title} · README GEO editor`;
   setMode(localStorage.getItem('rge.mode') || 'inline', false);
   render();
+  if (localStorage.getItem('rge.chat') && !NARROW.matches) toggleChat(true);
   await findEngines();
 }
 
@@ -128,6 +130,7 @@ function showEngine() {
   els.engineName.textContent = e.where === 'no AI' ? 'Demo' : `${e.label} · ${e.where === 'this computer' ? 'this computer' : 'Actions'}`;
   els.engineBtn.title = `Suggestions come from ${engineName(e)}. Click to change.`;
   if (state.note) state.note.el.querySelectorAll('.who').forEach((w) => { w.textContent = engineName(e); });
+  chat.setEngine(e);
   if (!els.settings.hidden) drawSettings();
 }
 
@@ -150,41 +153,94 @@ document.addEventListener('pointerdown', (e) => {
 });
 
 // ---- Selecting text -------------------------------------------------------
+// Selecting text opens the comment box under it straight away. That works in the revised
+// README, on words shown struck through, on dropped blocks, and in the original frame.
 
-let selTimer;
-document.addEventListener('selectionchange', () => { clearTimeout(selTimer); selTimer = setTimeout(updateCommentButton, 120); });
+// A box nobody has typed in closes when you click elsewhere, but only once the pointer is up,
+// so the text under the pointer does not move while a new selection starts.
+let selTimer, upTimer, pointerDown = false, leaving = null, lastUp = 0;
+document.addEventListener('pointerdown', (e) => {
+  const note = state.note;
+  leaving = note && note.stage === 'ask' && !note.el.contains(e.target) && !e.target.closest('.bar, .settings, .chat') ? note : null;
+  pointerDown = els.frames.contains(e.target) || !!leaving;
+});
+document.addEventListener('pointerup', () => {
+  if (!pointerDown) return;
+  pointerDown = false;
+  lastUp = Date.now();
+  clearTimeout(selTimer); clearTimeout(upTimer);
+  // Keep what was selected when the button came up; a double-click can lose it a moment later.
+  const sel = window.getSelection();
+  const kept = sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0).cloneRange() : null;
+  upTimer = setTimeout(() => {
+    if (kept && window.getSelection().isCollapsed && !state.edit) { window.getSelection().removeAllRanges(); window.getSelection().addRange(kept); }
+    onSelect();
+    const note = leaving;
+    leaving = null;
+    if (note && state.note === note && note.stage === 'ask' && !note.el.querySelector('.ask').value.trim()) closeNote();
+  }, 20);
+});
+// Keyboard selections (Shift and the arrows) settle a moment after the last key.
+document.addEventListener('selectionchange', () => {
+  if (pointerDown || Date.now() - lastUp < 300) return;
+  clearTimeout(selTimer); selTimer = setTimeout(onSelect, 500);
+});
 
-function updateCommentButton() {
-  const busy = state.edit || (state.note && state.note.stage !== 'ask');
-  const sel = !els.doc.hidden && !busy && selectionRange(els.frames);
-  if (!sel) { els.commentBtn.hidden = true; return; }
-  state.pendingSel = sel;
-  els.commentBtn.hidden = false;
-  const top = window.scrollY + sel.rect.bottom + 8;
-  const left = Math.min(window.scrollX + sel.rect.right - 40, window.scrollX + document.documentElement.clientWidth - 110);
-  els.commentBtn.style.top = `${top}px`;
-  els.commentBtn.style.left = `${Math.max(12, left)}px`;
+function onSelect() {
+  const note = state.note;
+  const typed = note && (note.stage !== 'ask' || note.el.querySelector('.ask').value.trim());
+  if (els.doc.hidden || state.edit || typed) return;
+  const picked = removedSelection(els.frames);
+  if (picked?.empty) return;
+  if (picked) {
+    const same = picked.side === 'left' && mirrorRange(els.frames, picked.range);
+    return same ? openNote(same) : openRemoved(picked);
+  }
+  const sel = selectionRange(els.frames);
+  if (sel) openNote({ start: sel.start, end: sel.end });
 }
 
-els.commentBtn.addEventListener('mousedown', (e) => e.preventDefault());
-els.commentBtn.addEventListener('click', () => {
-  const sel = state.pendingSel;
-  els.commentBtn.hidden = true;
-  if (sel) openNote(sel.start, sel.end);
-});
+/** Text the revised README dropped: ask about the block it belonged to, or about the gap it left. */
+function openRemoved({ from, to, text, range }) {
+  const rows = state.rows;
+  const rights = rows.slice(from, to + 1).map((r) => r.right).filter(Boolean);
+  if (rights.length) {
+    const last = rights[rights.length - 1];
+    return openNote({ start: rights[0].start, end: last.start + last.text.length, removed: text, range });
+  }
+  const prev = rows.slice(0, from).reverse().find((r) => r.right);
+  if (prev) {
+    const at = prev.right.start + prev.right.text.length;
+    return openNote({ start: at, end: at, removed: text, insert: 'after', range });
+  }
+  const next = rows.slice(to + 1).find((r) => r.right);
+  const at = next ? next.right.start : state.doc.current.length;
+  openNote({ start: at, end: at, removed: text, insert: 'before', range });
+}
 
 // ---- The comment: ask, wait, review, apply --------------------------------
 
-function openNote(start, end) {
-  closeNote();
+const DEFAULT_ASK = 'Tighten this and remove AI-sounding phrasing.';
+const DEFAULT_RESTORE = 'Bring this back where it fits, in the current wording.';
+
+function openNote({ start, end, removed = '', insert = null, range = null }) {
   const text = state.doc.current;
-  [start, end] = snapToWords(text, start, end);
-  if (end <= start) return;
+  if (!removed) {
+    [start, end] = snapToWords(text, start, end);
+    if (end <= start) return;
+  }
+  const open = state.note;
+  if (open && open.start === start && open.end === end && open.removed === removed) return;
+  closeNote();
   const el = $('noteTpl').content.firstElementChild.cloneNode(true);
-  const note = { start, end, expected: text.slice(start, end), el, stage: 'ask' };
+  const note = { start, end, expected: text.slice(start, end), removed, insert, range, el, stage: 'ask' };
   state.note = note;
   const q = (c) => el.querySelector(c);
-  q('.quote').textContent = clip(note.expected, 220);
+  if (removed) {
+    q('.quote').replaceChildren(Object.assign(document.createElement('span'), { className: 'gone', textContent: 'Not in the revised README' }), ' ',
+      Object.assign(document.createElement('del'), { textContent: clip(removed, 220) }));
+    q('.ask').placeholder = 'What should happen to it? For example: bring it back, shorter.';
+  } else q('.quote').textContent = clip(note.expected, 220);
   el.querySelectorAll('.who').forEach((w) => { w.textContent = engineName(engine()); });
   el.querySelectorAll('.cancel').forEach((b) => b.addEventListener('click', closeNote));
   q('.ask-go').addEventListener('click', () => ask());
@@ -194,7 +250,8 @@ function openNote(start, end) {
     ta.addEventListener('input', () => grow(ta));
     ta.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ta.classList.contains('ask') ? ask() : apply(); }
+      const isAsk = ta.classList.contains('ask');
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (isAsk && !e.shiftKey))) { e.preventDefault(); isAsk ? ask() : apply(); }
       if (e.key === 'Escape') closeNote();
     });
   }
@@ -215,7 +272,8 @@ function placeNote() {
 
 function highlight() {
   if (!window.CSS?.highlights || !state.note) return;
-  const r = domRange(els.frames, state.note.start, state.note.end);
+  const { range } = state.note;
+  const r = range && range.startContainer.isConnected ? range : state.note.removed ? null : domRange(els.frames, state.note.start, state.note.end);
   if (r) CSS.highlights.set('pending', new Highlight(r)); else CSS.highlights.delete('pending');
 }
 
@@ -246,12 +304,14 @@ async function ask() {
   const q = (c) => note.el.querySelector(c);
   const askText = q('.ask').value.trim();
   note.ask = askText;
-  q('.asked').textContent = askText || 'Tighten this and remove AI-sounding phrasing.';
+  q('.asked').textContent = askText || (note.removed ? DEFAULT_RESTORE : DEFAULT_ASK);
   q('.waiting').textContent = `Waiting for ${e.label}${e.where === 'GitHub Actions' ? ' on GitHub Actions, usually under a minute' : ''}…`;
   note.el.querySelectorAll('.who').forEach((w) => { w.textContent = engineName(e); });
   stage('wait');
   note.controller = new AbortController();
   const request = { selection: note.expected, note: askText, ...contextFor(state.doc.current, note.start, note.end) };
+  if (note.removed) request.removed = note.removed;
+  if (note.insert === 'before') request.paragraph = '';
   try {
     const result = await e.ask(request, { signal: note.controller.signal });
     if (state.note !== note) return;
@@ -280,16 +340,23 @@ function showPreview() {
     const tag = seg.mark === 'del' ? 'del' : seg.mark === 'ins' ? 'ins' : 'span';
     p.append(Object.assign(document.createElement(tag), { textContent: seg.text }));
   }
-  note.el.querySelector('.apply').disabled = value === note.expected;
+  note.el.querySelector('.apply').disabled = value === note.expected || (note.insert && !value.trim());
 }
 
 async function apply() {
   const note = state.note;
   if (!note || note.stage !== 'result') return;
   let replacement = note.el.querySelector('.suggestion').value;
-  // A rewrite that ends a sentence right before the file's own full stop would leave "..".
-  const after = state.doc.current[note.end];
-  if (after && /[.!?。！？]/.test(after) && replacement.trimEnd().endsWith(after)) replacement = replacement.trimEnd().slice(0, -1);
+  if (note.insert) {
+    // A dropped block comes back as a block of its own.
+    replacement = replacement.trim();
+    if (!replacement) return;
+    replacement = note.insert === 'after' ? `\n\n${replacement}` : `${replacement}\n\n`;
+  } else {
+    // A rewrite that ends a sentence right before the file's own full stop would leave "..".
+    const after = state.doc.current[note.end];
+    if (after && /[.!?。！？]/.test(after) && replacement.trimEnd().endsWith(after)) replacement = replacement.trimEnd().slice(0, -1);
+  }
   const btn = note.el.querySelector('.apply');
   btn.disabled = true; btn.textContent = 'Applying…';
   try {
@@ -361,19 +428,24 @@ document.addEventListener('click', async (e) => {
   const edit = state.edit;
   if (!edit || edit.saving || e.button !== 0) return;
   if (!e.target.isConnected || edit.blk.contains(e.target) || edit.bar.contains(e.target)) return;
-  if (e.target.closest('.bar, .settings, #commentBtn, #status')) return;
+  if (e.target.closest('.bar, .settings, .chat, #status')) return;
   const sel = window.getSelection();
   const onBlock = e.target.closest('.frame.right .frame-body > .blk[data-start]');
   if (onBlock && sel.isCollapsed) return; // The frames handler opens that block instead.
   const range = sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
-  const picked = range && !range.intersectsNode(edit.blk) ? selectionRange(els.frames) : null;
+  const elsewhere = range && !range.intersectsNode(edit.blk);
+  const dropped = elsewhere ? removedSelection(els.frames) : null;
+  const picked = elsewhere && !dropped ? selectionRange(els.frames) : null;
   const saved = await saveEdit();
-  if (!saved || !picked) return;
+  if (!saved) return;
+  // Saving redraws the README, so a pick of dropped text is opened from its rows instead.
+  if (dropped && !dropped.empty && saved.delta === 0) { leaving = null; openRemoved({ ...dropped, range: null }); return; }
+  if (!picked) return;
   const shift = (n) => (n >= saved.at ? n + saved.delta : n);
   const r = domRange(els.frames, shift(picked.start), shift(picked.end));
   if (!r) return;
   sel.removeAllRanges(); sel.addRange(r);
-  updateCommentButton();
+  onSelect();
 });
 
 function startEdit(blk, x, y) {
@@ -381,7 +453,6 @@ function startEdit(blk, x, y) {
   const src = blk._src;
   const edit = { blk, start: Number(blk.dataset.start), end: Number(blk.dataset.end), src, base: src, mode: 'rich' };
   state.edit = edit;
-  els.commentBtn.hidden = true;
   const bar = $('editTpl').content.firstElementChild.cloneNode(true);
   edit.bar = bar;
   bar.querySelector('.save').addEventListener('click', () => saveEdit());
@@ -485,6 +556,49 @@ els.frames.addEventListener('paste', (e) => {
 });
 let layoutFrame;
 els.frames.addEventListener('input', () => { cancelAnimationFrame(layoutFrame); layoutFrame = requestAnimationFrame(() => layout(els.frames)); });
+
+// ---- Chat about the whole README ----------------------------------------------
+
+const chat = createChat(els.chat, {
+  doc: () => state.doc.current,
+  engine,
+  engineName,
+  settings: () => toggleSettings(true),
+  async apply(edit) {
+    if (state.edit) { const saved = await saveEdit(); if (!saved) throw new Error('Save or cancel the block you are editing first.'); }
+    state.doc = await state.source.apply(edit);
+    // Keep an open comment on the same words; drop it if the edit rewrote them.
+    const note = state.note, delta = edit.replacement.length - (edit.end - edit.start);
+    if (note) {
+      if (note.start >= edit.end) { note.start += delta; note.end += delta; note.range = null; }
+      else if (note.end > edit.start) closeNote();
+    }
+    render();
+    flash(edit.start);
+    toast(state.source.kind === 'github' ? `Committed to ${state.source.revisedLabel}.` : 'Applied.', true);
+  },
+  show(start, end, scroll) {
+    const r = domRange(els.frames, start, end);
+    if (window.CSS?.highlights) { if (r) CSS.highlights.set('chat', new Highlight(r)); else CSS.highlights.delete('chat'); }
+    if (scroll) {
+      const blk = blockAt(els.frames, start);
+      const top = (r || blk)?.getBoundingClientRect().top;
+      if (top != null) window.scrollTo({ top: window.scrollY + top - 140, behavior: 'smooth' });
+    }
+  },
+  unshow() { if (window.CSS?.highlights) CSS.highlights.delete('chat'); },
+});
+
+function toggleChat(open = els.chat.hidden) {
+  els.chat.hidden = !open;
+  document.body.classList.toggle('chat-open', open);
+  els.chatBtn.setAttribute('aria-expanded', String(open));
+  localStorage.setItem('rge.chat', open ? '1' : '');
+  layout(els.frames);
+  if (open) chat.focus();
+}
+els.chatBtn.addEventListener('click', () => toggleChat());
+els.chat.querySelector('.close').addEventListener('click', () => toggleChat(false));
 
 // ---- Undo, navigation, small things ---------------------------------------
 
