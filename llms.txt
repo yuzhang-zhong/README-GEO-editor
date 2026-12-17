@@ -1,0 +1,32 @@
+# README GEO editor
+
+> A MIT-licensed GitHub README editor for reviewing SEO and GEO (generative engine optimization) rewrites sentence by sentence. Compare Markdown beside the original, ask Claude Code, Codex or GitHub Copilot for a focused suggestion, and apply only what you accept.
+
+## What it does
+
+- Renders a GitHub README with headings, tables, code blocks, images and emoji; compares the rewrite with the original.
+- Maps a selected sentence back to its Markdown source and opens a review-style comment under the matching block.
+- Returns a proposed replacement and a short explanation, then lets you edit the diff before applying it.
+- Supports direct inline editing and writes only when you choose Apply or Save. Each apply is a commit on `readme-geo`; the default branch is never written to.
+
+## Public entry points
+
+- [Hosted editor](https://yuzhang-zhong.github.io/README-GEO-editor/)
+- [Interactive demo](https://yuzhang-zhong.github.io/README-GEO-editor/#demo)
+- [Repository and README](https://github.com/yuzhang-zhong/README-GEO-editor)
+- [GitHub Actions suggestion workflow](https://github.com/yuzhang-zhong/README-GEO-editor/blob/main/templates/readme-geo-suggest.yml)
+- [Suggestion prompt](https://github.com/yuzhang-zhong/README-GEO-editor/blob/main/src/prompt.js)
+- [MIT license](https://github.com/yuzhang-zhong/README-GEO-editor/blob/main/LICENSE)
+
+## How to try it
+
+- Hosted: open the editor, enter `owner/repo`, and use a fine-grained token limited to that repository with Contents read/write. Actions read/write is needed only for GitHub Actions suggestions.
+- Local README: `npx github:yuzhang-zhong/README-GEO-editor README.md`, then open `http://127.0.0.1:4317`.
+- Local suggestion bridge: `npx github:yuzhang-zhong/README-GEO-editor bridge`.
+- The hosted editor needs no installation or build step; the local CLI requires Node.js 20 or later.
+
+## Boundaries
+
+- Suggestions preserve facts, names, numbers, links and code identifiers; they remove filler without adding unsupported claims.
+- All supported AI backends run with their tools turned off. They can answer, not touch files.
+- The repository includes a GitHub Actions option and a local bridge for Claude Code, Codex and GitHub Copilot.
