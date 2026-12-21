@@ -1,5 +1,7 @@
 # README GEO editor
 
+[![Open Source in this Town: Resident](https://yuzhang-zhong.github.io/town/badge/resident.svg)](https://yuzhang-zhong.github.io/town/#resident-readme-geo-editor)
+
 Review an SEO/GEO rewrite of a GitHub README next to the original, ask Claude Code, Codex or GitHub Copilot to fix any sentence you select, and commit only what you accept.
 
 ![The rewrite rendered as GitHub shows it, with the original's words struck through and a suggestion under the selected sentence](docs/images/desktop.png)
