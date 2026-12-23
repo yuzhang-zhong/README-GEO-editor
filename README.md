@@ -1,6 +1,6 @@
 # README GEO editor
 
-[![Open Source in this Town: Resident](https://opensource-inthistown.com/badge/resident.svg)](https://opensource-inthistown.com/#readme-geo-editor)
+[![Open Source in this Town](https://opensource-inthistown.com/badge/in-this-town.svg)](https://opensource-inthistown.com/#readme-geo-editor)
 
 Review an SEO/GEO rewrite of a GitHub README next to the original, ask Claude Code, Codex or GitHub Copilot to fix any sentence you select, and commit only what you accept.
 
